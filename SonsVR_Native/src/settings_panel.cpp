@@ -35,15 +35,17 @@ struct Target {
 struct Row {
     const Setting* setting;
     RECT area;
+    int tab;
 };
 struct Heading {
     const wchar_t* text;
     POINT at;
+    int tab;
 };
 
 // The page that explains the controllers. The picture has a round icon for each control, six on each side.
-constexpr const wchar_t* kTabNames[] = {L"Settings", L"Controllers"};
-constexpr int kTabCount = 2, kTabWidth = 240;
+constexpr const wchar_t* kTabNames[] = {L"Settings", L"Controllers", L"Cheats"};
+constexpr int kSettingsTab = 0, kControllersTab = 1, kCheatsTab = 2, kTabCount = 3, kTabWidth = 240;
 constexpr int kPictureWidth = 1100, kPictureHeight = 613, kPictureX = (kWidth - kPictureWidth) / 2;
 constexpr int kIconY[6] = {62, 154, 249, 346, 446, 548}; // centres, in the scaled picture
 constexpr int kIconsLeft = 148, kIconsRight = 960;       // outer edges of the icons, likewise
@@ -83,11 +85,15 @@ constexpr Combination kCombinations[] = {
     {L"Backpack: grip", L"Backpack: grip", L"Same hand: open, put on the mat"},
     {L"Backpack: A or X", L"Backpack: A or X", L"Same hand: drop, go back"},
     {L"Quick bag: LG on an item", L"Quick bag: LG on an item", L"Take it"},
+    {L"Gun: B, then LG at the belt", L"Gun: Y, then LG at the belt", L"Drop the magazine, take a new one"},
+    {L"Gun: LG on slide, bolt, pump", L"Gun: LG on slide, bolt, pump", L"Hold on, pull and push it"},
+    {L"Bow: LG on the string", L"Bow: LG on the string", L"Pull back, let go to shoot"},
+    {L"Crossbow: LG on the crank", L"Crossbow: LG on the crank", L"Turn it towards you twice"},
     {L"Both hands up fast", L"Both hands up fast", L"Jump"},
     {L"Swing the weapon", L"Swing the weapon", L"Hits what it touches"},
 };
 
-int g_tab = 0;
+int g_tab = kSettingsTab;
 std::vector<uint32_t> g_picture;
 
 std::vector<Row> g_rows;
@@ -111,25 +117,26 @@ bool g_place = false; // put the panel in front of the head in the next frame
 void layOut() {
     size_t count = 0;
     const Setting* all = settings(count);
-    int y[2] = {kTop, kTop};
-    const wchar_t* group[2] = {};
+    int y[3] = {kTop, kTop, kTop}; // the two columns of the settings, then the cheats
+    const wchar_t* group[3] = {};
     for (size_t i = 0; i < count; ++i) {
         const Setting& setting = all[i];
         if (setting.label == nullptr) {
             continue;
         }
-        const int c = setting.column;
-        const int x = kMargin + c * (kColumnWidth + kMargin);
+        const int tab = setting.cheat ? kCheatsTab : kSettingsTab;
+        const int c = setting.cheat ? 2 : setting.column;
+        const int x = kMargin + setting.column * (kColumnWidth + kMargin);
         if (group[c] == nullptr || wcscmp(group[c], setting.group) != 0) {
             group[c] = setting.group;
-            g_headings.push_back({setting.group, {x, y[c] + 12}});
+            g_headings.push_back({setting.group, {x, y[c] + 12}, tab});
             y[c] += kGroup;
         }
-        g_rows.push_back({&setting, {x, y[c], x + kColumnWidth, y[c] + kRow}});
+        g_rows.push_back({&setting, {x, y[c], x + kColumnWidth, y[c] + kRow}, tab});
         y[c] += kRow;
     }
     const int combinations = (static_cast<int>(std::size(kCombinations)) + 1) / 2;
-    const int bottom = std::max({y[0], y[1], kTop + 20 + kPictureHeight + 20 + combinations * kRow});
+    const int bottom = std::max({y[0], y[1], y[2], kTop + 20 + kPictureHeight + 20 + combinations * kRow});
     g_height = bottom + kFooter;
     g_save = {kWidth / 2 - 260, bottom + 24, kWidth / 2 - 20, bottom + 76};
     g_cancel = {kWidth / 2 + 20, bottom + 24, kWidth / 2 + 260, bottom + 76};
@@ -248,7 +255,7 @@ void paint() {
         write(kTabNames[i], area, DT_CENTER, lit || i == g_tab ? kText : kDim, g_bold);
         fill({area.left, area.bottom - 4, area.right, area.bottom}, i == g_tab ? kAccent : lit ? kDim : kLine);
     }
-    if (g_tab == 1) {
+    if (g_tab == kControllersTab) {
         paintControllers();
     } else {
         paintSettings();
@@ -267,12 +274,18 @@ void paint() {
 
 void paintSettings() {
     for (const Heading& heading : g_headings) {
+        if (heading.tab != g_tab) {
+            continue;
+        }
         write(heading.text, {heading.at.x, heading.at.y, heading.at.x + kColumnWidth, heading.at.y + 30}, DT_LEFT,
               kAccent, g_bold);
         fill({heading.at.x, heading.at.y + 31, heading.at.x + kColumnWidth, heading.at.y + 32}, kLine);
     }
     for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
         const Row& row = g_rows[static_cast<size_t>(i)];
+        if (row.tab != g_tab) {
+            continue;
+        }
         const Setting& setting = *row.setting;
         const bool lit = g_hover.row == i && g_hover.part != Part::Tab;
         if (lit) {
@@ -319,12 +332,9 @@ Target targetAt(int x, int y) {
             return {Part::Tab, i};
         }
     }
-    if (g_tab != 0) {
-        return {};
-    }
     for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
         const Row& row = g_rows[static_cast<size_t>(i)];
-        if (!PtInRect(&row.area, at)) {
+        if (row.tab != g_tab || !PtInRect(&row.area, at)) {
             continue;
         }
         if (row.setting->toggle != nullptr) {

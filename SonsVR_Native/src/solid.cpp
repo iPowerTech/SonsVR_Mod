@@ -5,6 +5,7 @@
 #include "gameplay.h"
 #include "hands.h"
 #include "log.h"
+#include "reload.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +128,9 @@ bool Held::measure(Object* bone) {
             continue;
         }
         Object* transform = api.Component_get_transform(filter);
+        if (reload::apart(transform)) {
+            continue;
+        }
         const unity::Bounds bounds = api.Mesh_get_bounds(mesh);
         const Vec3 scale = api.Transform_get_lossyScale(transform);
         const Vec3 half = positive(scaled(bounds.extents, scale));

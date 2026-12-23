@@ -52,6 +52,10 @@ add_library(sonsvr_core STATIC
     src/effects.cpp
     src/gameplay.cpp
     src/hands.cpp
+    src/aim.cpp
+    src/cheats.cpp
+    src/reload.cpp
+    src/grasp.cpp
     src/hook.cpp
     src/il2cpp_api.cpp
     src/input.cpp

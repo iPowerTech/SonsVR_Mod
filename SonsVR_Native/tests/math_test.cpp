@@ -72,6 +72,16 @@ int main() {
     expect(isNear(length(identity.position), 0) && isNear(std::fabs(identity.rotation.w), 1), "inverse");
     const Vec3 heading = rotate(yawOnly(yaw(40) * Quat{std::sin(0.3f), 0, 0, std::cos(0.3f)}), {0, 0, 1});
     expect(isNear(heading.y, 0) && isNear(std::atan2(heading.x, heading.z), 40 * 3.14159265f / 180), "heading only");
+    // Looking at the floor while the head rolls and shakes a little, up to a head that is bent beyond straight down.
+    for (int pitch = 40; pitch <= 100; pitch += 5) {
+        for (int roll = -10; roll <= 10; roll += 5) {
+            const float off = wrapDegrees(yawOf(fromEuler(static_cast<float>(pitch), 40, static_cast<float>(roll))) - 40);
+            expect(std::fabs(off) < (pitch <= 90 ? 11.0f : 14.0f), "looking down keeps the heading");
+        }
+    }
+    const Vec3 before{0.3f, 0.1f, 0.9f}, after{-0.2f, 0.5f, 0.7f};
+    expect(isNear(length(rotate(turnBetween(before, after), normalized(before)) - normalized(after)), 0), "turn between directions");
+    expect(isNear(angleBetween(yaw(10), blend(yaw(10), yaw(50), 0.5f)), 20 * kDegrees), "half way between rotations");
 
     float w;
     const Vec3 seen = transform(viewMatrix(pose), (pose * Pose{{0.5f, 0.25f, 4}, {}}).position, w);

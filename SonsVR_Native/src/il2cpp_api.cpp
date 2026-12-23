@@ -11,6 +11,7 @@ namespace {
     X(const Assembly*, il2cpp_domain_assembly_open, (Domain*, const char*))                        \
     X(const Image*, il2cpp_assembly_get_image, (const Assembly*))                                  \
     X(Class*, il2cpp_class_from_name, (const Image*, const char*, const char*))                    \
+    X(Class*, il2cpp_class_get_nested_types, (Class*, void**))                                     \
     X(const MethodInfo*, il2cpp_class_get_methods, (Class*, void**))                               \
     X(const char*, il2cpp_method_get_name, (const MethodInfo*))                                    \
     X(uint32_t, il2cpp_method_get_param_count, (const MethodInfo*))                                \
@@ -82,6 +83,17 @@ Class* findClass(const char* assembly, const char* nameSpace, const char* name) 
         LOG_ERROR("Class '%s.%s' not found in '%s'", nameSpace, name, assembly);
     }
     return klass;
+}
+
+Class* nestedClass(Class* outer, const char* name) {
+    void* iterator = nullptr;
+    while (Class* klass = outer != nullptr ? il2cpp_class_get_nested_types(outer, &iterator) : nullptr) {
+        if (strcmp(il2cpp_class_get_name(klass), name) == 0) {
+            return klass;
+        }
+    }
+    LOG_ERROR("Nested class '%s' not found", name);
+    return nullptr;
 }
 
 const MethodInfo* findMethod(Class* klass, const char* name, std::initializer_list<const char*> parameterTypes) {

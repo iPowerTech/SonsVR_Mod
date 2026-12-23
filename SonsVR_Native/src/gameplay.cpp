@@ -1,5 +1,6 @@
 #include "gameplay.h"
 
+#include "aim.h"
 #include "clock.h"
 #include "config.h"
 #include "hands.h"
@@ -7,6 +8,7 @@
 #include "inventory.h"
 #include "log.h"
 #include "pointer.h"
+#include "reload.h"
 
 #include <algorithm>
 #include <cmath>
@@ -254,11 +256,16 @@ void grips(const xr::Frame& frame, const Sides& sides, Mode mode) {
         const bool now = s.grip[i].update(hand.squeeze, 0.6f);
         pressed[i] = now && !s.wasGrip[i];
         if (pressed[i]) {
-            s.gripShoulder[i] = hand.valid && mode != Mode::Backpack && mode != Mode::Bag && reachShoulder(frame, sides, i == 0);
+            // The left hand of the body, for left-handed players too. A gun at the shoulder comes before what hangs there.
+            s.gripShoulder[i] = hand.valid && &hand == &frame.hands[0] && mode == Mode::Play && reload::grab(frame);
+            if (hand.valid && mode != Mode::Backpack && mode != Mode::Bag && !s.gripShoulder[i]) {
+                s.gripShoulder[i] = reachShoulder(frame, sides, i == 0);
+            }
         }
         s.wasGrip[i] = now;
         plain[i] = now && !s.gripShoulder[i];
     }
+    reload::update(frame, mode == Mode::Play && s.wasGrip[mainHand() == 0 ? 0 : 1]);
     if (mode != Mode::Play) {
         // Nothing to aim at and nothing to carry: a grip confirms.
         s.grab = {};
@@ -396,7 +403,10 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     // With the other grip it is the third action of what is held, such as the zoom of the GPS. Decided when it
     // is pressed. In the backpack the button also switches between clothes and items.
     if (main.secondary && !s.wasReload) {
-        s.reloadWithGrip = !backpack && off.squeeze > 0.5f;
+        s.reloadWithGrip = !backpack && off.squeeze > 0.5f && !reload::handBusy();
+        if (mode == Mode::Play && !s.reloadWithGrip) {
+            reload::button();
+        }
     }
     s.wasReload = main.secondary;
     input::hold(input::kWest, main.secondary && !s.reloadWithGrip);
@@ -423,11 +433,15 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     // play its animation.
     const bool pulled = s.trigger[0].update(main.trigger, 0.6f);
     const bool touching = mode == Mode::Play && hands::blade() && !hands::inVehicle();
-    const bool wanted = touching ? pulled && (hands::offered().attack || (second > 0 && hands::spear()))
+    bool wanted = touching ? pulled && (hands::offered().attack || (second > 0 && hands::spear()))
                                  : pulled || (s.swinging && (!hands::weapon() || hands::tool()));
+    if (mode == Mode::Play && reload::blocksTrigger()) {
+        wanted = reload::draws(); // the game shoots a bow when the button is let go
+    }
     if (wanted && mode != Mode::Backpack) {
         hands::attackAsked();
     }
+    aim::trigger(wanted && mode == Mode::Play);
     const float attack = wanted ? 1.0f : 0.0f;
     if (mode == Mode::Notebook) {
         input::triggers(0, 0);

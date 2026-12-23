@@ -939,15 +939,14 @@ bool sessionRunning() {
 // Poses from before and after a recentring cannot be compared. The runtime announces it; a turn no neck can
 // make between two frames is taken as one too, should the announcement be missing.
 static bool spaceMoved(const Pose& head, XrTime time) {
-    static float lastYaw = 0;
+    static Quat last;
     static XrTime lastTime = 0;
     constexpr float kMinimum = 20.0f, kFastest = 2000.0f; // degrees, degrees per second
-    const float yaw = yawOf(head.rotation);
-    const float turned = std::abs(wrapDegrees(yaw - lastYaw));
+    const float turned = angleBetween(last, head.rotation) / kDegrees; // the heading alone jumps when looking down
     const double seconds = static_cast<double>(time - lastTime) * 1e-9;
     const bool announced = g_spaceChangeTime != 0 && time >= g_spaceChangeTime;
     const bool jumped = lastTime != 0 && turned > kMinimum && turned > seconds * kFastest;
-    lastYaw = yaw;
+    last = head.rotation;
     lastTime = time;
     if (announced) {
         g_spaceChangeTime = 0;

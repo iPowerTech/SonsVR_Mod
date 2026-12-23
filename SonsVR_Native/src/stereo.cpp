@@ -1,5 +1,8 @@
 #include "stereo.h"
 
+#include "aim.h"
+#include "reload.h"
+#include "cheats.h"
 #include "clock.h"
 #include "config.h"
 #include "effects.h"
@@ -517,6 +520,7 @@ void renderStereo(Object* pipeline, void* context, Object* cameras, const Method
         gameplay::menuButtons(*frame, frame->shouldRender && menu && !settings_panel::isOpen());
     }
     labels::update();
+    cheats::update();
 
     if (camera != nullptr && frame->shouldRender) {
         const Pose head = player::place(*frame, camera, {g_view, menu, settings_panel::isOpen(), cursor, bag, dt});
@@ -669,7 +673,7 @@ bool install() {
         LOG_ERROR("MinHook: %s", MH_StatusToString(status));
         return false;
     }
-    return player::installHooks() && labels::install() && hands::install() && inventory::install() &&
+    return player::installHooks() && labels::install() && hands::install() && aim::install() && reload::install() && cheats::install() && inventory::install() &&
            hook("DisplaySettings.SetTargetFrameRate", api.DisplaySettings_SetTargetFrameRate.address(),
                 &hookedSetFrameRate, &g_originalSetFrameRate) &&
            hook("XRLayout.AddCamera", api.XRLayout_AddCamera.address(), &hookedAddCamera, &g_originalAddCamera) &&

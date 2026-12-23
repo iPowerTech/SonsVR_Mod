@@ -24,6 +24,7 @@ Config& c = g_config;
 #define SHOWN(key, member, min, max, column, group, label) \
     {L##key, &c.member, nullptr, min, max, column, L##group, L##label}
 #define SHOWN_TOGGLE(key, member, column, group, label) {L##key, nullptr, &c.member, 0, 1, column, L##group, L##label}
+#define CHEAT(key, member, label) {L##key, nullptr, &c.member, 0, 1, 0, L"Never runs down", L##label, true}
 
 const Setting kSettings[] = {
     TOGGLE("Enabled", enabled),
@@ -69,6 +70,7 @@ const Setting kSettings[] = {
     SHOWN_TOGGLE("Arms", arms, 1, "Arms", "Follow the controllers"),
     SHOWN("ArmStrength", armStrength, 0.0f, 1.0f, 1, "Arms", "Strength"),
     SHOWN_TOGGLE("SolidWeapons", solidWeapons, 1, "Arms", "Held items are solid"),
+    SHOWN_TOGGLE("ManualReload", manualReload, 1, "Arms", "Reload guns by hand"),
     SHOWN("LeftPitch", leftPitch, -45.0f, 45.0f, 1, "Arms", "Left hand pitch"),
     SHOWN("LeftYaw", leftYaw, -45.0f, 45.0f, 1, "Arms", "Left hand yaw"),
     SHOWN("LeftRoll", leftRoll, -45.0f, 45.0f, 1, "Arms", "Left hand roll"),
@@ -86,6 +88,13 @@ const Setting kSettings[] = {
     SHOWN("MenuWidth", menuWidth, 0.5f, 5.0f, 1, "Interface", "Menu width"),
     SHOWN_TOGGLE("InventoryLaser", inventoryLaser, 1, "Interface", "Point at the inventory"),
     SHOWN_TOGGLE("InventoryHideBody", inventoryHideBody, 1, "Interface", "Hide the body in the inventory"),
+
+    CHEAT("InfiniteAmmo", infiniteAmmo, "Infinite ammo"),
+    CHEAT("InfiniteHealth", infiniteHealth, "Infinite health"),
+    CHEAT("InfiniteStamina", infiniteStamina, "Infinite stamina"),
+    CHEAT("InfiniteHunger", infiniteHunger, "Infinite hunger"),
+    CHEAT("InfiniteThirst", infiniteThirst, "Infinite thirst"),
+    CHEAT("InfiniteSleep", infiniteSleep, "Infinite sleep"),
 };
 
 } // namespace

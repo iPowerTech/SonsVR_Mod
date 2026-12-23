@@ -78,7 +78,11 @@ struct Api {
     Method<Vec3(Object*)> Transform_get_localPosition;
     Method<void(Object*, Vec3)> Transform_set_localPosition;
     Method<void(Object*, Quat)> Transform_set_localRotation;
+    Method<Vec3(Object*)> Transform_get_localScale;
+    Method<void(Object*, Vec3)> Transform_set_localScale;
+    Object* Transform = nullptr; // System.Type
     Method<Object*(Object*)> Transform_get_parent;
+    Method<Vec3(Object*, Vec3)> Transform_TransformPoint;
     Method<Object*(Object*, il2cpp::String*)> Transform_Find;
     Method<bool(Object*, Object*)> Transform_IsChildOf;
 
@@ -176,6 +180,17 @@ struct Api {
     Method<Object*()> LocalPlayer_get_Inventory;
     Method<Object*()> LocalPlayer_get_CarryBody;
     Method<bool()> LocalPlayer_get_IsInGolfCart;
+    Method<Object*()> LocalPlayer_get_Vitals;
+    Method<Object*(Object*)> Vitals_get_Health;
+    Method<Object*(Object*)> Vitals_get_Stamina;
+    Method<Object*(Object*)> Vitals_get_Fullness;
+    Method<Object*(Object*)> Vitals_get_Hydration;
+    Method<Object*(Object*)> Vitals_get_Rested;
+    Method<void(Object*, float)> Vitals_ApplyDamage;
+    Method<void(Object*, float)> Vitals_SetHealth;
+    Method<void(Object*, Object*)> Vitals_LoadVitalsFromPlayerData;
+    int stat_current = 0;
+    Method<bool(Object*, int, int, bool, bool, bool, Object*, bool)> PlayerInventory_RemoveItem;
     Method<bool(Object*)> CarryBody_IsCarryingBody;
     Method<Object*(Object*)> PlayerInventory_get_RightHandItem, PlayerInventory_get_LeftHandItem;
     Method<Object*(Object*)> PlayerInventory_get_HeldOnlyItemController;
@@ -191,6 +206,31 @@ struct Api {
     Method<void(Object*, int)> MeleeWeaponController_OnSwingWeapon;
     int melee_weaponInfo = 0;
     Method<void(Object*, Object*)> WeaponInfo_OnTriggerEnter;
+
+    // Weapons that shoot or are thrown
+    Method<void(Object*)> RangedWeaponController_UpdateLocalPlayer;
+    Method<Object*(Object*)> RangedWeaponController_GetRangedWeapon;
+    Method<void(Object*, Object*, bool)> RangedWeaponController_ReloadAmmo; // the weapon, only one round
+    Method<void(Object*, bool)> RangedWeaponController_SetIsReloading;
+    Method<void(Object*)> RangedWeaponController_TriggerFireWeapon;
+    Method<void(Object*, il2cpp::String*)> AnimationSounds_play;
+    Method<void*(il2cpp::String*, Object*)> Sounds_playAt; // returns a structure of one pointer
+    Method<void(Object*)> RangedWeaponController_OnAmmoSpent;
+    Method<void(Object*)> BowWeaponController_OnAmmoSpent;
+    Method<void(Object*, void*)> RangedWeaponController_OnReloadAction; // takes a structure, only to be hooked
+    Method<bool(Object*)> Ammo_IsAvailableInInventory;
+    Method<Object*(Object*)> RangedWeapon_GetProjectileTransform;
+    Method<Object*(Object*)> RangedWeapon_GetProjectileVisualTransform;
+    Method<void(Object*, Quat)> RangedWeapon_ShootInternal;
+    Method<void(Object*, Vec3, Object*, Vec3)> RangedWeapon_Throw;
+    Method<void(Object*, Vec3, Vec3)> RangedWeapon_SimulateTrajectory; // returns a structure, only to be hooked
+    int rangedController_constraint = 0, rangedController_charging = 0, rangedController_mustAim = 0;
+    int rangedController_fireDelay = 0, rangedController_sinceShot = 0, rangedController_unequipping = 0;
+    int constraint_hasDefaults = 0, constraint_position = 0, constraint_rotation = 0; // ProjectileTransformConstraint
+    int ranged_ammo = 0, ammo_count = 0, ammo_capacity = 0;
+    int ranged_isLocalPlayer = 0, ranged_controller = 0, ranged_trajectoryOffsetData = 0;
+    int trajectoryOffset_arcAngle = 0;
+    int weapon_physicalSpawnPoint = 0;
 
     // The character
     Method<Object*()> LocalPlayer_get_GameObject;
@@ -210,7 +250,7 @@ struct Api {
     Method<void(Object*)> SolverManager_LateUpdate;
     int biped_solvers = 0, biped_references = 0;
     int solvers_leftHand = 0, solvers_rightHand = 0;
-    int references_leftUpperArm = 0, references_rightUpperArm = 0, references_rightHand = 0, references_rightForearm = 0,
+    int references_pelvis = 0, references_leftUpperArm = 0, references_rightUpperArm = 0, references_rightHand = 0, references_rightForearm = 0,
         references_leftHand = 0, references_leftForearm = 0;
     int ik_position = 0, ik_positionWeight = 0, ik_rotation = 0, ik_rotationWeight = 0;
     int ik_bendModifier = 0, ik_bendModifierWeight = 0, ik_bendGoal = 0;

@@ -78,16 +78,10 @@ inline Pose inverse(const Pose& p) {
 
 // Keeps only the rotation around the vertical axis.
 inline Quat yawOnly(Quat q) {
-    const Vec3 forward = rotate(q, {0, 0, 1});
-    float yaw;
-    if (forward.x * forward.x + forward.z * forward.z > 1e-6f) {
-        yaw = std::atan2(forward.x, forward.z);
-    } else {
-        // Looking straight up or down: the forward axis has no heading, the up axis does.
-        const Vec3 up = rotate(q, {0, 1, 0});
-        const float sign = forward.y > 0 ? -1.0f : 1.0f;
-        yaw = std::atan2(up.x * sign, up.z * sign);
-    }
+    // Looking at the floor the forward axis hardly has a heading and swings around with every small movement of the
+    // head, while the up axis then points ahead. Each counts for as much as it is level.
+    const Vec3 forward = rotate(q, {0, 0, 1}), up = rotate(q, {0, 1, 0});
+    const float yaw = std::atan2(forward.x - up.x * forward.y, forward.z - up.z * forward.y);
     return {0, std::sin(yaw * 0.5f), 0, std::cos(yaw * 0.5f)};
 }
 
@@ -115,6 +109,37 @@ inline Quat fromAxes(Vec3 x, Vec3 y, Vec3 z) {
     }
     const float s = 0.25f / c;
     return {(z.x + x.z) * s, (y.z + z.y) * s, c, (x.y - y.x) * s};
+}
+
+inline Vec3 normalized(Vec3 v) { return v * (1.0f / std::max(length(v), 1e-6f)); }
+
+// Looking along `forward`, with `up` as nearly up as that allows.
+inline Quat lookRotation(Vec3 forward, Vec3 up) {
+    const Vec3 z = normalized(forward), x = normalized(cross(up, z));
+    return fromAxes(x, cross(z, x), z);
+}
+
+// The smallest turn that brings one direction to the other.
+inline Quat turnBetween(Vec3 from, Vec3 to) {
+    const Vec3 a = normalized(from), b = normalized(to), axis = cross(a, b);
+    const float w = 1 + dot(a, b);
+    if (w < 1e-4f) {
+        return {}; // opposite: no smallest one
+    }
+    const float s = 1.0f / std::sqrt(w * w + dot(axis, axis));
+    return {axis.x * s, axis.y * s, axis.z * s, w * s};
+}
+
+inline float angleBetween(Quat a, Quat b) { // radians
+    const Quat turn = conjugate(a) * b;
+    return 2 * std::atan2(length({turn.x, turn.y, turn.z}), std::abs(turn.w));
+}
+
+inline Quat blend(Quat a, Quat b, float t) {
+    const float s = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -t : t, r = 1 - t;
+    const Quat q{a.x * r + b.x * s, a.y * r + b.y * s, a.z * r + b.z * s, a.w * r + b.w * s};
+    const float l = 1.0f / std::sqrt(std::max(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w, 1e-9f));
+    return {q.x * l, q.y * l, q.z * l, q.w * l};
 }
 
 // Where a ray lands on a flat panel seen from its front: 0 to 1 from the top left corner.

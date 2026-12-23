@@ -48,6 +48,7 @@ struct Config {
     bool arms = true;
     float armStrength = 1.0f;
     bool solidWeapons = true;
+    bool manualReload = true;        // magazines, slides and pumps are worked with the left hand
     float leftPitch = 0, leftYaw = 0, leftRoll = 0;
     float rightPitch = 0, rightYaw = 0, rightRoll = 0;
     float elbowOutward = 0.45f, elbowBack = 0.15f, elbowDown = 0.25f; // metres
@@ -72,6 +73,14 @@ struct Config {
     bool inventoryAdaptiveLift = true;
     float inventoryProbeRadius = 0.6f;
 
+    // Cheats: these do not run down
+    bool infiniteAmmo = false;
+    bool infiniteHealth = false;
+    bool infiniteStamina = false;
+    bool infiniteHunger = false;
+    bool infiniteThirst = false;
+    bool infiniteSleep = false;
+
     float jobWorkers = 6;            // threads the engine may spread its work over, 0 = all it has
     bool profile = true;             // report frame timings every 300 frames
 };
@@ -87,6 +96,7 @@ struct Setting {
     int column; // of the panel
     const wchar_t* group;
     const wchar_t* label; // null when it is only in the file
+    bool cheat = false;   // on the page of the cheats
 
     float read() const { return number != nullptr ? *number : (*toggle ? 1.0f : 0.0f); }
     void write(float value) const;

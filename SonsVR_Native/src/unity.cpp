@@ -88,6 +88,11 @@ bool resolvePlayer() {
     ok &= find(api.Transform_set_localPosition, transform, "set_localPosition", {kVec3});
     ok &= find(api.Transform_set_localRotation, transform, "set_localRotation", {kQuat});
     ok &= find(api.Transform_get_parent, transform, "get_parent", {});
+    ok &= find(api.Transform_get_localScale, transform, "get_localScale", {});
+    ok &= find(api.Transform_set_localScale, transform, "set_localScale", {kVec3});
+    api.Transform = il2cpp::typeObject(transform);
+    ok &= api.Transform != nullptr;
+    ok &= find(api.Transform_TransformPoint, transform, "TransformPoint", {kVec3});
     ok &= find(api.Transform_Find, transform, "Find", {kString});
     ok &= find(api.Transform_IsChildOf, transform, "IsChildOf", {kTransform});
 
@@ -143,9 +148,22 @@ bool resolvePlayer() {
     ok &= find(api.LocalPlayer_get_Inventory, player, "get_Inventory", {});
     ok &= find(api.LocalPlayer_get_CarryBody, player, "get_CarryBody", {});
     ok &= find(api.LocalPlayer_get_IsInGolfCart, player, "get_IsInGolfCart", {});
+    ok &= find(api.LocalPlayer_get_Vitals, player, "get_Vitals", {});
+    auto* vitals = findClass(kGame, "", "Vitals");
+    ok &= find(api.Vitals_get_Health, vitals, "get_Health", {});
+    ok &= find(api.Vitals_get_Stamina, vitals, "get_Stamina", {});
+    ok &= find(api.Vitals_get_Fullness, vitals, "get_Fullness", {});
+    ok &= find(api.Vitals_get_Hydration, vitals, "get_Hydration", {});
+    ok &= find(api.Vitals_get_Rested, vitals, "get_Rested", {});
+    ok &= find(api.Vitals_ApplyDamage, vitals, "ApplyDamage", {kFloat});
+    ok &= find(api.Vitals_SetHealth, vitals, "SetHealth", {kFloat});
+    ok &= find(api.Vitals_LoadVitalsFromPlayerData, vitals, "LoadVitalsFromPlayerData", {"Sons.Player.PlayerState"});
+    ok &= findOffset(api.stat_current, findClass("Sons.StatSystem", "Sons.StatSystem", "Stat"), "_currentValue");
     ok &= find(api.CarryBody_IsCarryingBody, findClass(kGame, "Sons.Gameplay.CarryBody", "CarryBody"),
                "IsCarryingBody", {});
     auto* inventory = findClass(kGame, "TheForest.Items.Inventory", "PlayerInventory");
+    ok &= find(api.PlayerInventory_RemoveItem, inventory, "RemoveItem",
+               {kInt, kInt, kBool, kBool, kBool, "Sons.Inventory.ItemInstance", kBool});
     ok &= find(api.PlayerInventory_get_RightHandItem, inventory, "get_RightHandItem", {});
     ok &= find(api.PlayerInventory_get_LeftHandItem, inventory, "get_LeftHandItem", {});
     ok &= find(api.PlayerInventory_get_HeldOnlyItemController, inventory, "get_HeldOnlyItemController", {});
@@ -170,6 +188,48 @@ bool resolvePlayer() {
     ok &= findOffset(api.melee_weaponInfo, melee, "_weaponInfo");
     ok &= find(api.WeaponInfo_OnTriggerEnter, findClass(kGame, "", "weaponInfo"), "OnTriggerEnter",
                {"UnityEngine.Collider"});
+    auto* rangedController = findClass(kGame, "Sons.Weapon", "RangedWeaponController");
+    ok &= find(api.RangedWeaponController_UpdateLocalPlayer, rangedController, "UpdateLocalPlayer", {});
+    ok &= find(api.RangedWeaponController_GetRangedWeapon, rangedController, "GetRangedWeapon", {});
+    ok &= find(api.RangedWeaponController_ReloadAmmo, rangedController, "ReloadAmmo",
+               {"Sons.Weapon.RangedWeapon", kBool});
+    ok &= find(api.AnimationSounds_play, findClass(kGame, "FMOD", "FMOD_AnimationEventHandler"), "playFMODEvent", {kString});
+    ok &= find(api.Sounds_playAt, findClass("Sons.FMOD", "", "FMODCommon"), "PlayOneshot", {kString, kTransform});
+    ok &= find(api.RangedWeaponController_TriggerFireWeapon, rangedController, "TriggerFireWeapon", {});
+    ok &= find(api.RangedWeaponController_SetIsReloading, rangedController, "SetIsReloading", {kBool});
+    ok &= find(api.RangedWeaponController_OnAmmoSpent, rangedController, "OnAmmoSpent", {});
+    ok &= find(api.BowWeaponController_OnAmmoSpent, findClass(kGame, "Sons.Weapon", "BowWeaponController"),
+               "OnAmmoSpent", {});
+    ok &= find(api.RangedWeaponController_OnReloadAction, rangedController, "OnReloadAction",
+               {"UnityEngine.InputSystem.InputAction.CallbackContext"});
+    auto* ranged = findClass(kGame, "Sons.Weapon", "RangedWeapon");
+    ok &= find(api.RangedWeapon_GetProjectileTransform, ranged, "GetProjectileTransform", {});
+    ok &= find(api.RangedWeapon_GetProjectileVisualTransform, ranged, "GetProjectileVisualTransform", {});
+    ok &= findOffset(api.rangedController_constraint, rangedController, "_projectileTransformConstraint");
+    ok &= findOffset(api.rangedController_charging, rangedController, "_isCharging");
+    ok &= findOffset(api.rangedController_mustAim, rangedController, "_mustAimToFire");
+    ok &= findOffset(api.rangedController_fireDelay, rangedController, "_fireDelay");
+    ok &= findOffset(api.rangedController_sinceShot, rangedController, "_nextFireDelay");
+    ok &= findOffset(api.rangedController_unequipping, rangedController, "_isUnequipping");
+    auto* constraint = findClass("Sons.Weapon", "Sons.Weapon", "ProjectileTransformConstraint");
+    ok &= findOffset(api.constraint_hasDefaults, constraint, "_hasCachedDefaults");
+    ok &= findOffset(api.constraint_position, constraint, "_localPosition");
+    ok &= findOffset(api.constraint_rotation, constraint, "_localRotation");
+    ok &= find(api.RangedWeapon_ShootInternal, ranged, "ShootInternal", {kQuat});
+    ok &= find(api.RangedWeapon_Throw, ranged, "Throw", {kVec3, kTransform, kVec3});
+    ok &= find(api.RangedWeapon_SimulateTrajectory, ranged, "SimulateTrajectory", {kVec3, kVec3});
+    ok &= findOffset(api.ranged_ammo, ranged, "_ammo");
+    auto* ammo = il2cpp::nestedClass(ranged, "Ammo");
+    ok &= findOffset(api.ammo_count, ammo, "_currentCount");
+    ok &= findOffset(api.ammo_capacity, ammo, "_maxCount");
+    ok &= find(api.Ammo_IsAvailableInInventory, ammo, "IsAvailableInInventory", {});
+    ok &= findOffset(api.ranged_isLocalPlayer, ranged, "_isLocalPlayer");
+    ok &= findOffset(api.ranged_controller, ranged, "_rangedWeaponController");
+    ok &= findOffset(api.ranged_trajectoryOffsetData, ranged, "_trajectoryOffsetData");
+    ok &= findOffset(api.trajectoryOffset_arcAngle, findClass(kGame, "", "ProjectileTrajectoryOffsetData"),
+                     "_arcAngleOffset");
+    ok &= findOffset(api.weapon_physicalSpawnPoint, findClass("BulletBallistics", "Ballistics", "Weapon"),
+                     "physicalSpawnPoint");
     LOG_INFO("Item types that are weapons: 0x%X", api.itemTypes_weapons);
     auto* icon = findClass("Sons.Gui", "Sons.Gui.Input", "DynamicInputIcon");
     ok &= find(api.DynamicInputIcon_Update, icon, "Update", {});
@@ -212,6 +272,7 @@ bool resolvePlayer() {
     ok &= findOffset(api.biped_references, biped, "references");
     ok &= findOffset(api.solvers_leftHand, solvers, "leftHand");
     ok &= findOffset(api.solvers_rightHand, solvers, "rightHand");
+    ok &= findOffset(api.references_pelvis, references, "pelvis");
     ok &= findOffset(api.references_leftUpperArm, references, "leftUpperArm");
     ok &= findOffset(api.references_rightUpperArm, references, "rightUpperArm");
     ok &= findOffset(api.references_rightForearm, references, "rightForearm");

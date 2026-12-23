@@ -1,5 +1,7 @@
 #include "player.h"
+#include "reload.h"
 
+#include "aim.h"
 #include "clock.h"
 #include "config.h"
 #include "gameplay.h"
@@ -53,6 +55,42 @@ int g_turnFrames = 0;
 bool g_shouldersLead = false, g_bodyDone = false, g_lastFollow = false;
 Vec2 g_walk;
 bool g_wasRunning = false;
+
+// The body under the head
+constexpr Vec3 kNeck{0, -0.10f, -0.08f}; // seen from the eyes
+// The shoulders seen from the neck. Looking down they go back a little more, or one looks into the collar.
+constexpr float kShouldersBelow = 0.36f, kShouldersBehind = 0.02f, kBehindLookingDown = 0.12f;
+constexpr float kFarthestBody = 0.8f, kDeepestBody = 0.6f, kHighestBody = 0.1f; // metres
+constexpr float kBodyFade = 5.0f; // per second, when the game takes the character over and gives it back
+constexpr float kLongestArm = 0.4f, kArmStretch = 0.985f; // metres more than the arm has, part of it that is used
+float g_bodyWeight = 0;
+
+// A bone that is moved away from where the animation has it. Not every animation writes every bone in every frame, so
+// it is put back before the next move.
+struct MovedBone {
+    Ref bone;
+    Vec3 rest, moved; // in its parent
+
+    void putBack() {
+        if (isAlive(bone.get()) && length(api.Transform_get_localPosition(bone.get()) - moved) < 1e-5f) {
+            api.Transform_set_localPosition(bone.get(), rest);
+        }
+        bone.set(nullptr);
+    }
+    void move(Object* transform, Vec3 offset) {
+        bone.set(transform);
+        rest = api.Transform_get_localPosition(transform);
+        api.Transform_set_position(transform, api.Transform_get_position(transform) + offset);
+        moved = api.Transform_get_localPosition(transform);
+    }
+};
+MovedBone g_pelvis, g_shoulders[2];
+
+void putBonesBack() {
+    for (MovedBone* bone : {&g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
+        bone->putBack();
+    }
+}
 
 // Arms
 using LateUpdateFunction = void (*)(Object*, const MethodInfo*);
@@ -185,21 +223,25 @@ void findArms() {
     LOG_INFO("Arm solver found");
 }
 
-void setArm(Object* solver, Object* goal, const xr::Hand& hand, const Pose& toWorld, bool left) {
-    const float weight = hand.valid ? g_config.armStrength : 0.0f; // untracked: back to the animation
-    unity::field<float>(solver, api.ik_positionWeight) = weight;
-    unity::field<float>(solver, api.ik_rotationWeight) = weight;
-    if (!hand.valid) {
-        return;
-    }
+// Where the controller has the hand bone.
+Pose wristOf(const xr::Hand& hand, const Pose& toWorld, bool left) {
     const Vec3 origin{left ? kGripOrigin.x : -kGripOrigin.x, kGripOrigin.y, kGripOrigin.z};
     const Pose gripInDevice{origin, fromEuler(-kGripTilt, 0, 0)};
     const Pose target = toWorld * hand.grip * inverse(gripInDevice);
     const Quat adjust = left ? fromEuler(g_config.leftPitch, g_config.leftYaw, g_config.leftRoll)
                              : fromEuler(g_config.rightPitch, g_config.rightYaw, g_config.rightRoll);
-    unity::field<Vec3>(solver, api.ik_position) = target.position;
-    unity::field<Quat>(solver, api.ik_rotation) =
-        target.rotation * fromEuler(left ? kPalmLeft : kPalmRight, 0, 0) * adjust;
+    return {target.position, target.rotation * fromEuler(left ? kPalmLeft : kPalmRight, 0, 0) * adjust};
+}
+
+void setArm(Object* solver, Object* goal, const aim::Hand& hand) {
+    const float weight = hand.tracked ? g_config.armStrength : 0.0f; // untracked: back to the animation
+    unity::field<float>(solver, api.ik_positionWeight) = weight;
+    unity::field<float>(solver, api.ik_rotationWeight) = weight;
+    if (!hand.tracked) {
+        return;
+    }
+    unity::field<Vec3>(solver, api.ik_position) = hand.wrist.position;
+    unity::field<Quat>(solver, api.ik_rotation) = hand.wrist.rotation;
     unity::field<int>(solver, api.ik_bendModifier) = kBendTowardsGoal;
     unity::field<float>(solver, api.ik_bendModifierWeight) = g_config.elbowWeight;
     il2cpp::setReference(solver, api.ik_bendGoal, goal);
@@ -241,7 +283,54 @@ void holdItem(int side, Object* solver, Object* references, Object* upperArm, bo
     unity::field<Quat>(solver, api.ik_rotation) = hand.rotation;
 }
 
-void driveArms(Object* biped, const xr::Frame& frame) {
+// The game keeps the body well behind the camera, more so when looking down, and leaves it there when the player leans.
+// The shoulders belong under the neck: that brings the belt within reach and lets the arms go as far as real ones.
+void placeBody(Object* biped, const xr::Frame& frame, float dt) {
+    Object* references = unity::field<Object*>(biped, api.biped_references);
+    if (references == nullptr) {
+        return;
+    }
+    Object* pelvis = unity::field<Object*>(references, api.references_pelvis);
+    Object* left = unity::field<Object*>(references, api.references_leftUpperArm);
+    Object* right = unity::field<Object*>(references, api.references_rightUpperArm);
+    if (!isAlive(pelvis) || !isAlive(left) || !isAlive(right)) {
+        return;
+    }
+    const bool own = isAlive(g_character.get()) && api.Behaviour_get_enabled(g_character.get()) &&
+                     isAlive(g_anchor.get()) && rotate(api.Transform_get_rotation(g_anchor.get()), {0, 1, 0}).y >
+                                                    std::cos(g_config.maxBodyTilt * kDegrees);
+    g_bodyWeight = std::clamp(g_bodyWeight + (own ? kBodyFade : -kBodyFade) * dt, 0.0f, 1.0f);
+    const Pose head = headInWorld(frame.head);
+    const float down = std::max(0.0f, -rotate(head.rotation, {0, 0, 1}).y);
+    const Vec3 goal = (head * Pose{kNeck, {}}).position +
+                      rotate(yawOnly(head.rotation), {0, -kShouldersBelow, -kShouldersBehind - kBehindLookingDown * down});
+    Vec3 offset = goal - (api.Transform_get_position(left) + api.Transform_get_position(right)) * 0.5f;
+    offset.y = std::clamp(offset.y, -kDeepestBody, kHighestBody);
+    const float distance = std::hypot(offset.x, offset.z);
+    if (distance > kFarthestBody) {
+        offset.x *= kFarthestBody / distance;
+        offset.z *= kFarthestBody / distance;
+    }
+    g_pelvis.move(pelvis, offset * g_bodyWeight);
+}
+
+// The arms of the character are shorter than those of most players. What is missing is taken from the shoulder, which
+// is out of sight, so that the hand that is drawn is always where the real one is.
+void lengthenArm(int side, Object* references, Object* upperArm, Vec3 hand) {
+    Object* foreArm = unity::field<Object*>(references, side == 0 ? api.references_leftForearm : api.references_rightForearm);
+    Object* bone = unity::field<Object*>(references, side == 0 ? api.references_leftHand : api.references_rightHand);
+    if (!isAlive(foreArm) || !isAlive(bone)) {
+        return;
+    }
+    const Vec3 shoulder = api.Transform_get_position(upperArm), elbow = api.Transform_get_position(foreArm);
+    const float arm = length(elbow - shoulder) + length(api.Transform_get_position(bone) - elbow);
+    const float missing = length(hand - shoulder) - arm * kArmStretch;
+    if (missing > 0) {
+        g_shoulders[side].move(upperArm, normalized(hand - shoulder) * std::min(missing, kLongestArm));
+    }
+}
+
+void driveArms(Object* biped, const xr::Frame& frame, aim::Hand (&hands)[2]) {
     Object* solvers = unity::field<Object*>(biped, api.biped_solvers);
     Object* references = unity::field<Object*>(biped, api.biped_references);
     if (solvers == nullptr || references == nullptr) {
@@ -250,12 +339,33 @@ void driveArms(Object* biped, const xr::Frame& frame) {
     const Pose toWorld = headInWorld(frame.head) * inverse(frame.head);
     const int solverOffsets[2] = {api.solvers_leftHand, api.solvers_rightHand};
     const int armOffsets[2] = {api.references_leftUpperArm, api.references_rightUpperArm};
+    const int boneOffsets[2] = {api.references_leftHand, api.references_rightHand};
     for (int i = 0; i < 2; ++i) {
+        Object* bone = unity::field<Object*>(references, boneOffsets[i]);
+        hands[i].bone = isAlive(bone) ? bone : nullptr;
+        hands[i].tracked = frame.hands[i].valid;
+        hands[i].wrist = wristOf(frame.hands[i], toWorld, i == 0);
+        hands[i].controller = (toWorld * frame.hands[i].grip).position;
+        hands[i].ray = toWorld * frame.hands[i].aim;
+    }
+    aim::hold(hands[1], hands[0]);
+    bool attached = false;
+    // The right one first: the left one may hold on to what it carries.
+    for (int i = 1; i >= 0; --i) {
         Object* solver = unity::field<Object*>(solvers, solverOffsets[i]);
         Object* upperArm = unity::field<Object*>(references, armOffsets[i]);
         if (solver != nullptr && isAlive(upperArm)) {
-            setArm(solver, placeElbow(i, upperArm), frame.hands[i], toWorld, i == 0);
-            holdItem(i, solver, references, upperArm, frame.hands[i].valid);
+            if (hands[i].tracked && g_config.armStrength > 0) {
+                lengthenArm(i, references, upperArm, hands[i].wrist.position);
+            }
+            setArm(solver, placeElbow(i, upperArm), hands[i]);
+            holdItem(i, solver, references, upperArm, hands[i].tracked && !attached);
+            Pose barrel;
+            if (i == 1 && hands[1].tracked &&
+                aim::heldBy({unity::field<Vec3>(solver, api.ik_position), unity::field<Quat>(solver, api.ik_rotation)},
+                            barrel)) {
+                attached = reload::attach(barrel, hands[0]);
+            }
         }
     }
 }
@@ -266,11 +376,23 @@ void hookedLateUpdate(Object* self, const MethodInfo* method) {
     if (g_driving && self == g_biped.get() && nowMs() - g_lastPlace < 500) {
         xr::Frame frame;
         if (simulator::active() || simulator::overHeadset() ? simulator::predict(frame) : xr::predict(frame)) {
-            alignBody(frame, static_cast<float>(std::min(nowMs() - g_lastPlace, 100.0) * 0.001));
+            const float dt = static_cast<float>(std::min(nowMs() - g_lastPlace, 100.0) * 0.001);
+            alignBody(frame, dt);
             g_bodyDone = true;
             updateOrigin();
-            driveArms(self, frame);
+            putBonesBack();
+            placeBody(self, frame, dt);
+            aim::Hand hands[2];
+            driveArms(self, frame, hands);
+            g_originalLateUpdate(self, method);
+            aim::placed(hands[1]);
+            reload::placed(hands[0]);
+            return;
         }
+    }
+    if (self == g_biped.get()) {
+        putBonesBack();
+        g_bodyWeight = 0;
     }
     g_originalLateUpdate(self, method);
 }
@@ -337,6 +459,9 @@ void findPlayer() {
     if (player != g_player.get()) {
         g_player.set(player);
         g_biped.set(nullptr);
+        for (MovedBone* bone : {&g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
+            bone->bone.set(nullptr);
+        }
         LOG_INFO("Player %s", isAlive(player) ? "found" : "missing");
     }
     g_character.set(api.LocalPlayer_get_FpCharacter());
@@ -476,6 +601,7 @@ Pose place(xr::Frame& frame, Object* camera, const Situation& now) {
 
 void letGo() {
     g_driving = false;
+    putBonesBack();
     inventory::close();
     inventory::castFromMouse();
     showBody();

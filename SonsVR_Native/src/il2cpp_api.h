@@ -30,6 +30,7 @@ bool bind(HMODULE gameAssembly);
 
 // Lookups. Each one logs what it could not find and returns null.
 Class* findClass(const char* assembly, const char* nameSpace, const char* name);
+Class* nestedClass(Class* outer, const char* name);
 const MethodInfo* findMethod(Class* klass, const char* name, std::initializer_list<const char*> parameterTypes);
 int fieldOffset(Class* klass, const char* name); // from the start of the object, or of the raw value
 int valueSize(Class* klass);
