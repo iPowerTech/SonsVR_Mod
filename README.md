@@ -163,7 +163,7 @@ the simulated headset. `SonsVR_Mod/` holds the C# version, which is no longer de
 
 ## Credits
 
-**Author:** Antonio Mauriello (`Anthony`)
+**Author:** [iPowerTech (AnthonyMauri)](https://github.com/iPowerTech)
 
 Built with [MinHook](https://github.com/TsudaKageyu/minhook) and the
 [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK). Thanks to the Sons of the Forest modding community.
