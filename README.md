@@ -2,251 +2,178 @@
 
 > Full VR for *Sons of the Forest* on PC, through SteamVR. The game has no VR mode; this adds one.
 
-Built with **MelonLoader** and **Il2CppInterop**, driving **OpenVR** directly. Works with any
-OpenVR headset: Index, Vive, Quest over Link or Virtual Desktop, and others. No game file is
-replaced, and existing saves and mods keep working.
-
-**Version 0.0.5-alpha**
+**Version 0.1.0-alpha: rewritten from scratch, fully native.** The mod is now a single C++ DLL that
+talks to the game and to **OpenXR** directly. It uses **no mod loader**: no MelonLoader, no
+Il2CppInterop, no SteamVR plugin. There is nothing to download and nothing to generate on the first
+run. No game file is replaced, and existing saves keep working.
 
 ---
 
-## Features
+## What changed from 0.0.5
 
-**Stereo rendering.** Two eye cameras driven by the headset's own geometry: per-eye offsets and
-projection matrices from OpenVR, render targets sized from the runtime's recommendation, textures
-submitted to the compositor at end of frame. The eye cameras copy the render configuration of the
-active game camera, HDRP volumes and post-processing included, so the VR view matches what the flat
-view would show.
+| | 0.0.5 (C#) | 0.1.0 (native) |
+|---|---|---|
+| Loader | MelonLoader 0.7.3 | None |
+| Installed files | MelonLoader and its libraries, about 111 MB | `winhttp.dll` and `SonsVR.ini` |
+| First start | Internet connection and several minutes | A normal start |
+| VR interface | OpenVR | OpenXR |
+| Rendering | Two cameras added to the one of the game | The camera of the game draws both eyes, scene culled once |
+| Controls | Keyboard and mouse events | A gamepad inside the game, with buttons that can be held |
+| Settings | `UserData/MelonPreferences.cfg` | `SonsVR.ini` |
 
-**Canted displays.** The per-eye projection is taken from the runtime exactly as given, and the
-field-of-view crop is applied as a scale on top of it rather than by rebuilding the frustum from raw
-tangents. Four tangents can only describe a frustum square to the eye's forward axis, so rebuilding
-one silently drops the shear a headset with angled displays puts into its projection: the scene is
-drawn on a straight image plane and shown on a tilted one, and the difference reaches the eye as a
-keystone that shears the world as the head turns. Headsets with parallel displays are unaffected,
-which is why this only ever showed on the canted ones.
+---
 
-**6DoF head tracking.** Position as well as rotation, measured from a neutral pose captured at scene
-start and clamped so the view cannot drift off the character's head.
+## New features
 
-**Hands follow the controllers.** The game already carries Final IK on the player, so the existing
-solvers are pointed at the controllers rather than a new rig being added. Elbows are aimed at goals
-placed out to the side, which is what stops the arms folding across the chest.
+### Hands and weapons
 
-**Real body turn detection.** The two controllers stand in for the shoulders: when the line between
-them turns with the head, the player has turned their whole body in the room and the character
-follows. A glance over the shoulder leaves the character alone, which also keeps scripted animations
-intact.
+- **Melee without animations.** Axes, clubs, knives and spears follow the controller and hit what they
+  touch when they are swung, as in a native VR game. Touching something slowly does nothing.
+- **Solid items, in both hands.** Weapons, sticks, the flashlight and anything else in hand stop at
+  trees, crates and the ground, slide along them and push loose objects, instead of passing through.
+- **Grip that takes, holds and drops.** One pull takes, uses or opens. Held, it aims a weapon or
+  carries what it took, and letting go drops it.
+- **Punches** with empty hands, by moving the fist.
 
-**Turning.** Snap turning in fixed steps, or smooth turning, chosen from the settings panel.
+### Backpack
 
-**Thumbsticks that do one thing at a time.** Running and crouching need the right stick pushed close
-to the end of its travel, because that stick also turns the player and a turn is a push sideways
-that rarely stays perfectly sideways. Stepping sideways needs the left stick past half, so walking
-forward does not drift into a diagonal. Each direction is let go of at a lower threshold than it
-took to engage, since a thumb resting on the line would otherwise cross it many times a second and
-the key would flicker with it.
-
-**Everything flat is put in the room.** Menus, options, inventory, the heads up display and the
-loading screen are moved onto world-anchored panels. A screen space canvas never reaches the eye
-textures, so without this they exist only on the monitor.
-
-**Pause, save and dialog screens are reachable.** These hang off the same canvas the mod moves into
-world space for the display, so the panel scan never saw them: they were visible, locked to the
-head, and impossible to point at. While a menu is open that canvas is anchored in the room instead,
-and taken back by the display the moment the menu closes. Panels are also moved onto a layer the eye
-cameras actually draw, read from the camera's own culling mask rather than written as a fixed layer:
-in play the game's camera leaves out the interface layer, so a canvas moved into world space and
-left there is present, laid out, fully answering the pointer, and invisible.
-
-**Laser pointer.** A beam from the controller drives the pointer on every panel. Pressing the other
-trigger hands the beam to the other hand. The thumbstick still works when the beam is off the panel.
-
-**Settings panel in the headset.** Around thirty settings on a two column panel, opened with a
-controller, with sliders, checkboxes, step buttons, and OK and Cancel. Values apply as the slider
-moves, so the effect is judged by looking at it; Cancel puts back what was there on opening. The
-character is hidden while it is open, so a hand does not sit between the reader and the text.
-
-**Cutscene and menu awareness.** Outside gameplay the game keeps its own camera: the rig follows it
-instead of steering it, head movement never reaches the character, and gameplay input is not
-injected into menus.
-
-**Diagnostics.** A frame profiler separating the mod's own cost from time spent waiting on the
-compositor, a camera census, a watchdog reporting where the main thread stopped if the game locks
-up, and one-shot surveys of the player skeleton and the interface layout. `F9` and `F10` write down
-the whole state of the interface on demand — every canvas with its render mode, layer, event camera,
-raycaster, control count and contents, plus the event system and every active raycaster — which is
-how a screen the mod never picked up can be identified at all.
+- **One hand does everything.** The hand with the laser takes, opens, combines and drops with its own
+  trigger, grip and button. Pressing a button on the other hand moves the laser there.
+- **Quick bag without a laser.** The bag hangs from the right hand; reach for an item with the left
+  hand and close the grip to take it.
 
 ### Controls
 
-Gestures and buttons are translated into the keyboard and mouse events the game already
-understands, so no game code is changed. The key each one sends is listed, since the game's own
-bindings screen speaks in those terms.
+- **New layout**, close to what native VR games use. See [Controls](#controls).
+- **Button names of the VR controllers on screen.** Where the game showed `E` or `I` it now shows `RG`
+  or `Y`, and the names follow the hand in use.
+- **Left-handed layout** that mirrors everything, names included.
+- **Shoulder gestures** for the notebook, the radio and the GPS.
+- **Controllers page** in the settings, with a picture of the controllers and what each button does.
 
-**Thumbsticks**
+### View and performance
 
-| Control | Sends | Action |
+- **One camera instead of three**, so the engine prepares the scene once for both eyes.
+- **No frame limit from the game** in the way of the headset.
+- **Recentring from SteamVR** moves the world and the menus together.
+- **Fewer wake-ups of worker threads**, which cost the main thread time on processors with many cores.
+
+### Carried over and rewritten
+
+Head tracking with position, canted displays such as the Quest 3, arms that follow the controllers,
+body turn detection, snap and smooth turning, jumping by raising both hands, menus, HUD and loading
+screens in the room, laser pointer on menus, settings panel in the headset, eye on the monitor.
+
+---
+
+## Controls
+
+Triggers are T, grips are G, sticks are S, with L or R for the hand. These are the names shown in the game.
+
+| Label | Input | Action |
 |---|---|---|
-| Left stick, forward and back | `W` / `S` | Walk |
-| Left stick, sideways | `A` / `D` | Strafe. Needs the stick past half, so walking forward does not drift diagonally |
-| Right stick, down | `Left Ctrl` | Crouch. Needs the stick close to the end of its travel |
-| Right stick, up | `Left Shift` | Run. Needs the stick close to the end of its travel |
-| Right stick, sideways | — | Turn, snap or smooth. Moves the rig, not the character; suspended while the left grip is held |
+| LS | Left stick | Walk |
+| RS | Right stick | Turn; up runs, down crouches |
+| RT | Right trigger | Shoot, throw, punch, use a tool |
+| RG | Right grip | Pull: take, use, open. Held: aim, or carry; let go to drop |
+| LT | Left trigger | Second action: block, aim, place mode |
+| A | A | Jump, skip |
+| B | B | Reload, place; held: dismantle |
+| X | X | Back; held next to a shelter: save |
+| Y | Y | Backpack; held: quick bag |
+| R3 | Right stick pressed | Lighter |
+| L3 | Left stick pressed | Utility; held: pause menu |
+| LG+B | Left grip and B | Third action of what is held, zoom of the GPS |
+| LG+RS | Left grip and right stick | Rotate the piece being built |
+| RG+SH | Right grip on the right shoulder | Notebook |
+| RG+SH | Right grip on the left shoulder | Radio |
+| LG+SH | Left grip on the right shoulder | GPS |
+| R3+L3 | Both sticks pressed | Mod settings |
+| | Weapon swung | Melee hit |
+| | Both hands raised fast | Jump |
 
-**Triggers**
+**In the backpack**, with the hand that has the laser: trigger takes or equips, grip opens an item or puts
+it on the mat, A (right) or X (left) drops it, or closes the backpack when it points at nothing.
 
-| Control | Sends | Action |
-|---|---|---|
-| Right trigger | `LMB` | Primary action, interact, place |
-| Left trigger | `RMB` | Secondary action, placement mode |
+**In menus** a trigger clicks, a grip confirms, X goes back and the stick scrolls. The trigger of the other
+hand takes the laser over.
 
-**Grips**
-
-| Control | Sends | Action |
-|---|---|---|
-| Either grip | `E`, held | Take, use, save, select |
-| Either grip, held 2 s then released | `G` | Drop, instead of releasing `E` |
-| Left grip + right stick left | `Q` | Rotate left, cycle grab bag |
-| Left grip + right stick right | `R` | Rotate right |
-| Right grip at the left shoulder | `T` | Walkie-talkie |
-| Left grip at the right shoulder | `M` | GPS tracker |
-| Right grip at the right shoulder | `B` | Book |
-
-**Buttons**
-
-Each spare button carries two commands. The tap is the one used constantly, the hold the one used
-rarely or regretted when it happens by accident.
-
-| Control | Tap | Held 0.6 s |
-|---|---|---|
-| Left X | `X` cancel structure, book mode | `Esc` pause menu |
-| Left Y | `I` inventory | — |
-| Right A | `R` reload | `L` lighter |
-| Right B | `C` dismantle | `Z` sleep |
-| Left menu button | `Esc` pause menu | — |
-
-**Gestures**
-
-| Gesture | Sends | Action |
-|---|---|---|
-| Both controllers raised sharply | `Space` | Jump |
-| Right hand swung fast | `LMB` | Melee |
-
-Rotating a piece and turning the player both want the right stick, so the left grip says which is
-meant: held, the stick rotates what is being placed and the player stands still. It steps once per
-push and re-arms when the stick returns to centre, so a piece can be lined up a face at a time.
-
-The stick clicks are deliberately unused: pressing a stick in wears the controller out, and nothing
-here is worth that.
-
-Not bound: the tertiary action (`MMB`) and back (`Left Arrow`).
+On the keyboard, `Insert` opens the settings, `F7` switches stereo on and off, `F8` recentres.
 
 ---
 
 ## Requirements
 
 - *Sons of the Forest* on Steam, PC
-- An OpenVR headset, with SteamVR running
-- MelonLoader 0.7.3, included in the installer
+- A headset that works with SteamVR, with SteamVR as the OpenXR runtime
 
 ---
 
 ## Installation
 
-Run `SONS_VR_oneclick.exe` from the release and point it at the game folder. It refuses any folder
-without `SonsOfTheForest.exe`, since installing elsewhere succeeds and then quietly does nothing.
+1. Close the game.
+2. Run `SONS_VR_v0.1.0-alpha_oneclick.exe` from the
+   [releases](https://github.com/iPowerTech/SonsVR_Mod/releases) and choose the folder of the game.
+3. Start SteamVR, then the game.
 
-By hand instead: copy the contents of `dist/` into the game folder, keeping the structure. That
-includes `SonsOfTheForest_Data/StreamingAssets/SteamVR/`, which is not optional: SteamVR reads the
-action manifest from there, and without it every action reads zero. The headset tracks, the hands
-track, the beam is drawn, and no trigger, stick or button does anything, because poses do not go
-through the action system and everything else does.
+By hand instead: copy `winhttp.dll` and `SonsVR.ini` next to `SonsOfTheForest.exe`.
 
-**The first run needs an internet connection and takes several minutes**, with the window apparently
-doing nothing. MelonLoader downloads the tools it reads the game with, then generates
-`MelonLoader/Il2CppAssemblies/` from the copy of the game on that machine. Neither is shipped, and
-neither could be: both belong to one install and one game version. Later starts are quick.
+**Coming from 0.0.5, or using MelonLoader for other mods.** This mod and MelonLoader cannot run together.
+The installer switches MelonLoader off by renaming its `version.dll` to `version.dll.off`, and deletes
+nothing. By hand, rename it yourself: while it is there, this mod stays off. Settings of 0.0.5 are not
+carried over.
 
-Start SteamVR first, then the game.
+**Removing it.** Uninstall it from the Windows settings, or delete `winhttp.dll`. To go back to
+MelonLoader, give `version.dll` its name back.
 
 ---
 
 ## Settings
 
-Most settings are on the panel in the headset. All of them, including the ones that are not, live in
-`UserData/MelonPreferences.cfg` under `[SonsVR]`, written on first launch, each with a description.
-Values in the file win over the defaults in code, so a file written by an older version keeps its
-values.
-
-The ones worth knowing:
+Most settings are on the panel in the headset: press both sticks. All of them are in `SonsVR.ini` next to
+the game, each with a description. Installing a newer version keeps that file.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `RenderScale` | `0.70` | Multiplier on the eye resolution SteamVR asks for. Lower is faster and softer. |
-| `FovTangentHorizontal` / `FovTangentVertical` | `0.90` / `0.86` | Render less than the full field of view, dropping the outer edge where the lens shows little. Worth roughly a quarter of the pixels. Push further and a black border appears. |
-| `DesktopMirror` | `true` | Show an eye on the monitor instead of rendering the game camera again. Removes a whole render pass. |
-| `PositionalTrackingRange` | `0.30` | How far in metres the view may move off the character's head. `0` pins it. |
-| `PlayerEyeHeightOffset` | `0.19` | Raises the viewpoint: the game hangs its camera nearer the neck than the eyes. |
-| `HudSize`, `HudOffsetX`, `HudOffsetY` | `0.47`, `0.078`, `-0.054` | Size and placement of the whole display. |
-| `SettingsPanelHeight` / `SettingsPanelDistance` | `1.4` / `1.6` | Size and distance of the settings panel, in metres. Move them together. |
-| `HandTracking` | `true` | Arms follow the controllers. |
-| `SmoothTurn` | `false` | Smooth turning instead of snap. |
-| `RunCrouchThreshold` | `0.85` | How far the right stick goes forward or back before running or crouching start. High, so turning cannot trigger either. |
-| `StrafeThreshold` | `0.50` | How far the left stick goes sideways before the player steps sideways. |
-| `Profile` | `true` | Report per-frame cost to the MelonLoader log. |
+| `RenderScale` | `0.70` | Multiplier on the resolution the headset asks for. Lower is faster and softer. |
+| `FovWidth`, `FovHeight` | `0.90`, `0.86` | Part of the field of view that is drawn. |
+| `LeftHanded` | `0` | Mirrored layout. |
+| `SolidWeapons` | `1` | What the hands hold stops at what it touches. |
+| `SmoothTurn` | `0` | Smooth turning instead of steps. |
+| `EyeHeight` | `0.19` | Raises the viewpoint, in metres. |
+| `VolumetricsOff` | `0` | Fog and clouds off, for speed. |
+| `JobWorkers` | `6` | Worker threads of the engine. `0` leaves it to the game. |
+
+If something goes wrong, `SonsVR.log` next to the game says what the mod did.
 
 ---
 
 ## Building
 
-The project references the IL2CPP assemblies of an installed, MelonLoader-patched copy of the game.
-Those are not, and must not be, part of this repository.
-
-| Property | Meaning |
-|---|---|
-| `RefDir` | Install whose `MelonLoader` folder provides the reference assemblies |
-| `GameDir` | Playable install the built mod is copied into |
-
-They may be the same directory. Override without editing the file:
+Visual Studio 2022 with C++ and CMake 3.24 or later.
 
 ```
-dotnet build -p:GameDir="D:\Games\Sons Of The Forest"
+cd SonsVR_Native
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config RelWithDebInfo
 ```
 
-A missing or wrong `RefDir` fails the build with a readable message rather than several hundred
-"type not found" errors.
+[SonsVR_Native/README.md](SonsVR_Native/README.md) describes how it works, the source files, the tests and
+the simulated headset. The C# version stays in `SonsVR_Mod/` for reference and is no longer developed.
 
 ---
 
 ## Known limitations
 
-- **Held items are not aligned to the hands.** The arms follow the controllers, but a weapon still
-  sits where the animation puts it.
-- **Two full render passes per frame.** Single-pass stereo needs a native XR provider, which has to
-  be present when the game is built and cannot be added to a shipped one. What has been done
-  instead: mirroring an eye to the desktop rather than rendering the game camera again, field of
-  view tangents, and switching off per-eye effects that make no sense in a headset. The mod's own
-  code measures around 0.35 ms of a 20 ms frame, so the cost is in the engine drawing two cameras.
-  Shadows are the largest remaining per-camera item.
-- **Individual screen space overlays can still be missing from the headset**, beyond the menus,
-  inventory and display that are handled.
-- **Cutscenes take their heading from the headset**, so the framing a cutscene intended is not
-  always what the player is looking at. Deliberate: inheriting a tumbling camera is the fastest way
-  to make someone ill.
+- **The processor is the limit.** The game needs about 10 ms per frame on its main thread by itself, so
+  lowering the resolution helps less than expected.
+- **Logs and stones carried in both arms are not solid**, and creatures do not stop a weapon.
+- **No charged attacks and no smash on the ground**: they only exist as animations.
+- **The character holds its tools in the right hand**, with the left-handed layout too.
+- **Less tested:** vehicles, cutscenes, sleeping, firearms and spears against obstacles.
+- **A game update can switch the mod off.** It checks what it needs at the start and stays off if
+  something is missing; the game then runs as usual.
 - **No official VR support.** All of this is injected into a game that has no VR mode.
-
----
-
-## Roadmap
-
-- Held items aligned to the hands, which needs the weapon IK the game already runs to be reconciled
-  with the hand IK this mod drives
-- Shadow cost per eye
-- The hidden area mesh the runtime provides, for the corners the lens never shows
-- Remaining game actions on the controllers: building, crafting, weapon switching
-- Comfort options: vignette tunnelling, height calibration
-- Spatial audio through a SteamVR listener
 
 ---
 
@@ -254,8 +181,8 @@ A missing or wrong `RefDir` fails the build with a readable message rather than 
 
 **Author:** Antonio Mauriello (`Anthony`)
 
-Built on MelonLoader, Il2CppInterop and the SteamVR Unity plugin. Thanks to the MelonLoader and
-Sons of the Forest modding communities.
+Built with [MinHook](https://github.com/TsudaKageyu/minhook) and the
+[OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK). Thanks to the Sons of the Forest modding community.
 
 ---
 
