@@ -9,28 +9,14 @@ run. No game file is replaced, and existing saves keep working.
 
 ---
 
-## What changed from 0.0.5
-
-| | 0.0.5 (C#) | 0.1.0 (native) |
-|---|---|---|
-| Loader | MelonLoader 0.7.3 | None |
-| Installed files | MelonLoader and its libraries, about 111 MB | `winhttp.dll` and `SonsVR.ini` |
-| First start | Internet connection and several minutes | A normal start |
-| VR interface | OpenVR | OpenXR |
-| Rendering | Two cameras added to the one of the game | The camera of the game draws both eyes, scene culled once |
-| Controls | Keyboard and mouse events | A gamepad inside the game, with buttons that can be held |
-| Settings | `UserData/MelonPreferences.cfg` | `SonsVR.ini` |
-
----
-
-## New features
+## Features
 
 ### Hands and weapons
 
 - **Melee without animations.** Axes, clubs, knives and spears follow the controller and hit what they
   touch when they are swung, as in a native VR game. Touching something slowly does nothing.
 - **Solid items, in both hands.** Weapons, sticks, the flashlight and anything else in hand stop at
-  trees, crates and the ground, slide along them and push loose objects, instead of passing through.
+  trees, crates and the ground, slide along them and push loose objects.
 - **Grip that takes, holds and drops.** One pull takes, uses or opens. Held, it aims a weapon or
   carries what it took, and letting go drops it.
 - **Punches** with empty hands, by moving the fist.
@@ -44,25 +30,24 @@ run. No game file is replaced, and existing saves keep working.
 
 ### Controls
 
-- **New layout**, close to what native VR games use. See [Controls](#controls).
-- **Button names of the VR controllers on screen.** Where the game showed `E` or `I` it now shows `RG`
-  or `Y`, and the names follow the hand in use.
+- **Layout close to native VR games.** See [Controls](#controls).
+- **Button names of the VR controllers on screen**, such as `RG` or `Y`. They follow the hand in use.
 - **Left-handed layout** that mirrors everything, names included.
 - **Shoulder gestures** for the notebook, the radio and the GPS.
 - **Controllers page** in the settings, with a picture of the controllers and what each button does.
 
 ### View and performance
 
-- **One camera instead of three**, so the engine prepares the scene once for both eyes.
-- **No frame limit from the game** in the way of the headset.
+- **One camera draws both eyes**, so the engine prepares the scene once.
+- **No frame limit**: the headset sets the pace.
 - **Recentring from SteamVR** moves the world and the menus together.
-- **Fewer wake-ups of worker threads**, which cost the main thread time on processors with many cores.
+- **Worker threads kept to a few**, which saves main thread time on processors with many cores.
 
-### Carried over and rewritten
-
-Head tracking with position, canted displays such as the Quest 3, arms that follow the controllers,
-body turn detection, snap and smooth turning, jumping by raising both hands, menus, HUD and loading
-screens in the room, laser pointer on menus, settings panel in the headset, eye on the monitor.
+- **Head tracking with position**, and correct projection on canted displays such as the Quest 3.
+- **Arms that follow the controllers**, and a body that turns when the player really turns.
+- **Snap or smooth turning.**
+- **Menus, HUD and loading screens in the room**, with a laser pointer.
+- **Settings panel in the headset**, and one eye shown on the monitor.
 
 ---
 
@@ -118,10 +103,9 @@ On the keyboard, `Insert` opens the settings, `F7` switches stereo on and off, `
 
 By hand instead: copy `winhttp.dll` and `SonsVR.ini` next to `SonsOfTheForest.exe`.
 
-**Coming from 0.0.5, or using MelonLoader for other mods.** This mod and MelonLoader cannot run together.
+**If MelonLoader is installed.** This mod and MelonLoader cannot run together.
 The installer switches MelonLoader off by renaming its `version.dll` to `version.dll.off`, and deletes
-nothing. By hand, rename it yourself: while it is there, this mod stays off. Settings of 0.0.5 are not
-carried over.
+nothing. By hand, rename it yourself: while it is there, this mod stays off.
 
 **Removing it.** Uninstall it from the Windows settings, or delete `winhttp.dll`. To go back to
 MelonLoader, give `version.dll` its name back.
@@ -159,7 +143,7 @@ cmake --build build --config RelWithDebInfo
 ```
 
 [SonsVR_Native/README.md](SonsVR_Native/README.md) describes how it works, the source files, the tests and
-the simulated headset. The C# version stays in `SonsVR_Mod/` for reference and is no longer developed.
+the simulated headset. `SonsVR_Mod/` holds the C# version, which is no longer developed.
 
 ---
 
