@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "config.h"
 #include "hands.h"
+#include "haptics.h"
 #include "input.h"
 #include "inventory.h"
 #include "log.h"
@@ -108,6 +109,9 @@ struct Grab {
         } else {
             way = weapon ? Way::Aim : Way::Game;
         }
+        if (offer.tap || offer.hold) {
+            haptics::pulse(mainHand(), 0.3f, 20);
+        }
         watching = offer.tap || offer.hold; // logs are taken with the long press
         LOG_INFO("Grip: %s%s%s offered, %s", offer.tap ? "tap " : "", offer.hold ? "hold " : "", offer.own ? "own " : "",
                  weapon ? "weapon in hand" : "no weapon");
@@ -129,6 +133,7 @@ struct Grab {
             if (current.moreThan(before)) {
                 took = true;
                 load = current;
+                haptics::pulse(mainHand(), 0.4f, 25);
                 LOG_INFO("Grip took something");
             } else if (!held && now - released > kPickupMs) {
                 watching = false;
@@ -181,6 +186,9 @@ struct BeamHand {
                 const bool fresh = now[button] && !down[i][button];
                 // What was held while the backpack opened does nothing in it either.
                 ignored[i][button] = now[button] && (ignored[i][button] || (fresh && (opening || i == other)));
+                if (fresh && !ignored[i][button] && inventory::busy()) {
+                    haptics::pulse(i, 0.3f, 20);
+                }
                 pressed |= fresh && !opening && i == other;
                 down[i][button] = now[button];
             }
@@ -260,6 +268,9 @@ void grips(const xr::Frame& frame, const Sides& sides, Mode mode) {
             s.gripShoulder[i] = hand.valid && &hand == &frame.hands[0] && mode == Mode::Play && reload::grab(frame);
             if (hand.valid && mode != Mode::Backpack && mode != Mode::Bag && !s.gripShoulder[i]) {
                 s.gripShoulder[i] = reachShoulder(frame, sides, i == 0);
+                if (s.gripShoulder[i]) {
+                    haptics::pulse(i == 0 ? mainHand() : 1 - mainHand(), 0.3f, 20);
+                }
             }
         }
         s.wasGrip[i] = now;
@@ -279,6 +290,7 @@ void grips(const xr::Frame& frame, const Sides& sides, Mode mode) {
             const bool was = std::exchange(s.bagTaken, plain[left] && (s.bagTaken || (inventory::touching() &&
                                                                        nowMs() - s.bagGrip < kEarlyGripMs)));
             if (s.bagTaken && !was) {
+                haptics::pulse(0, 0.4f, 25);
                 LOG_INFO("Took it out of the bag by hand");
             }
             return;

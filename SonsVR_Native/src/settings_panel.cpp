@@ -1,6 +1,7 @@
 #include "settings_panel.h"
 
 #include "config.h"
+#include "haptics.h"
 #include "log.h"
 #include "picture.h"
 #include "pointer.h"
@@ -384,6 +385,9 @@ void close(bool save) {
 }
 
 void press(const Target& target) {
+    if (target.part != Part::None) {
+        haptics::pulse(pointer::activeHand(), 0.4f, 20);
+    }
     if (target.part == Part::Save || target.part == Part::Cancel) {
         close(target.part == Part::Save);
         return;
@@ -414,6 +418,9 @@ void drag(int x) {
     const float before = row.setting->read();
     row.setting->write(row.setting->min + std::clamp(at, 0.0f, 1.0f) * (row.setting->max - row.setting->min));
     g_dirty |= row.setting->read() != before;
+    if (row.setting->number == &g_config.vibration && row.setting->read() != before) {
+        haptics::pulse(pointer::activeHand(), 0.8f, 40); // to feel what is being set
+    }
 }
 
 } // namespace
@@ -447,6 +454,9 @@ void update(xr::Frame& frame, bool toggleKey) {
     if (hover != g_hover) {
         g_hover = hover;
         g_dirty = true;
+        if (hover.part != Part::None) {
+            haptics::pulse(pointer::activeHand(), 0.12f, 15);
+        }
     }
     if (click && !g_wasClick) {
         press(hover);

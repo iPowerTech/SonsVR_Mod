@@ -187,6 +187,8 @@ struct Api {
     Method<Object*(Object*)> Vitals_get_Hydration;
     Method<Object*(Object*)> Vitals_get_Rested;
     Method<void(Object*, float)> Vitals_ApplyDamage;
+    Method<bool(il2cpp::String*, bool)> InputSystem_RumblePattern;
+    Method<bool(float, float, float)> InputSystem_Rumble;
     Method<void(Object*, float)> Vitals_SetHealth;
     Method<void(Object*, Object*)> Vitals_LoadVitalsFromPlayerData;
     int stat_current = 0;
@@ -206,6 +208,9 @@ struct Api {
     Method<void(Object*, int)> MeleeWeaponController_OnSwingWeapon;
     int melee_weaponInfo = 0;
     Method<void(Object*, Object*)> WeaponInfo_OnTriggerEnter;
+    Method<void(Object*, il2cpp::String*)> WeaponInfo_PlaySurfaceHitAudio;
+    Method<void(Object*, Object*)> WeaponInfo_PlayArmourHitAudio;
+    Method<void(Object*)> WeaponInfo_PlayHitFleshAudio;
 
     // Weapons that shoot or are thrown
     Method<void(Object*)> RangedWeaponController_UpdateLocalPlayer;

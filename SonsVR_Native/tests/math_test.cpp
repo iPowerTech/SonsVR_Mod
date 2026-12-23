@@ -1,6 +1,7 @@
 // Checks the coordinate conversions and, above all, that the shared culling frustum really contains
 // everything either eye can see, on parallel and on canted headsets.
 
+#include "haptics.h"
 #include "xr_math.h"
 
 #include <cstdio>
@@ -137,6 +138,21 @@ int main() {
     containsBothEyes("asymmetric", asymmetric);
     containsBothEyes("canted 5 degrees", canted5);
     containsBothEyes("canted 10 degrees", canted10);
+
+    haptics::Mixer mixer;
+    expect(!mixer.next(1000).send, "nothing to feel");
+    mixer.add(0.2f, 100);
+    mixer.add(0.8f, 40);
+    auto felt = mixer.next(1000);
+    expect(felt.send && isNear(felt.strength, 0.8f) && isNear(felt.ms, 40), "the strongest pulse comes first");
+    mixer.add(0.1f, 20);
+    expect(!mixer.next(1014).send, "a weak one does not cut it short");
+    felt = mixer.next(1050);
+    expect(felt.send && isNear(felt.strength, 0.2f) && isNear(felt.ms, 50), "the rest of the longer one follows");
+    mixer.add(0.2f, 100);
+    expect(mixer.next(1060).send, "the same again is felt again");
+    mixer.next(1200);
+    expect(!mixer.next(1210).send, "silence afterwards");
 
     if (g_failures == 0) {
         puts("ALL PASSED");

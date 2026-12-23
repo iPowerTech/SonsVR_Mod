@@ -30,6 +30,7 @@ struct Config {
 
     // Controllers
     bool leftHanded = false;         // everything one hand does is done by the other
+    float vibration = 1.0f;          // of the controllers, 0 = none
 
     // Movement
     float runCrouchThreshold = 0.85f;

@@ -1,7 +1,9 @@
 #include "inventory.h"
 
+#include "clock.h"
 #include "config.h"
 #include "gameplay.h"
+#include "haptics.h"
 #include "hook.h"
 #include "log.h"
 #include "panel.h"
@@ -336,8 +338,25 @@ bool install() {
 
 namespace {
 
+// A tick when the hand comes to an item. One item can have several shapes to point at, and at its edge the ray goes
+// back and forth: neither may make the controller buzz.
+void feelItem(Object* shape, int hand) {
+    constexpr double kAwayMs = 300, kApartMs = 100;
+    static Object* felt = nullptr; // only compared
+    static double seen = 0, ticked = 0;
+    Object* parent = api.Transform_get_parent(api.GameObject_get_transform(shape));
+    Object* item = parent != nullptr ? parent : shape;
+    const double now = nowMs();
+    if ((item != felt || now - seen > kAwayMs) && now - ticked > kApartMs) {
+        ticked = now;
+        haptics::pulse(hand, 0.15f, 15);
+    }
+    felt = item;
+    seen = now;
+}
+
 // Takes the ray of this camera over. Null when it has none.
-Object* takeRay(Object* camera) {
+Object* takeRay(Object* camera, int hand) {
     if (g_rayCamera.get() != camera) {
         castFromMouse();
         g_rayCamera.set(camera);
@@ -374,6 +393,9 @@ Object* takeRay(Object* camera) {
         }
         LOG_INFO("Pointing at %s, mat %s", name.c_str(), gearInUse() ? "in use" : "empty");
     }
+    if (isAlive(selected)) {
+        feelItem(selected, hand);
+    }
     return events;
 }
 
@@ -390,7 +412,7 @@ void giveRay(Object* events, const Pose& ray) {
 } // namespace
 
 Object* castFrom(Object* camera, const Pose& ray) {
-    Object* events = takeRay(camera);
+    Object* events = takeRay(camera, pointer::activeHand());
     if (events != nullptr) {
         giveRay(events, settle(events, ray));
     }
@@ -427,7 +449,7 @@ void point(xr::Frame& frame, Object* camera, const Pose& toWorld) {
 }
 
 void reach(const xr::Frame& frame, Object* camera, const Pose& toWorld) {
-    Object* events = takeRay(camera);
+    Object* events = takeRay(camera, 0);
     if (events == nullptr) {
         return;
     }

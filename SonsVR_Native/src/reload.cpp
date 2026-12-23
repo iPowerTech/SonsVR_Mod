@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "config.h"
 #include "grasp.h"
+#include "haptics.h"
 #include "hook.h"
 #include "log.h"
 
@@ -502,6 +503,8 @@ void insert() {
     if (g_design->rack[0] != nullptr && isAlive(g_rack[0].get())) {
         g_unworked = true;
     }
+    haptics::pulse(0, 0.6f, 30);
+    haptics::pulse(1, 0.4f, 30);
     LOG_INFO("Ammunition in the gun, %d rounds before, %d now%s", before, rounds(), g_unworked ? ", to be worked" : "");
 }
 
@@ -512,6 +515,7 @@ void close() {
     }
     giveAmmoPartsBack();
     g_cylinder.giveBack();
+    haptics::pulse(1, 0.5f, 25);
     LOG_INFO("Cylinder closed, %d rounds", rounds());
 }
 
@@ -545,6 +549,7 @@ void take(Holds what) {
     if (what == Holds::Crank) {
         g_crankOffset = wrapDegrees(crankHand() - g_crankTurn);
     }
+    haptics::pulse(0, 0.35f, 20);
     LOG_INFO("Left hand: %s", what == Holds::Ammo ? "ammunition from the belt" : kHoldNames[static_cast<int>(what)]);
 }
 
@@ -557,6 +562,7 @@ void placeArrow(const aim::Hand& left) {
         if (distanceTo(nock) < kInsertReach || length(inRoot(fingers()) - nock) < kInsertReach) {
             g_nockedBow.set(g_weapon.get());
             LOG_INFO("Laid on the string");
+            haptics::pulse(1, 0.3f, 20);
             take(Holds::String); // the same hand can go on and draw
             bend(0);
         } else {
@@ -660,6 +666,8 @@ void moveRack() {
     if (g_rackAt > travel * kMoveBack) {
         if (!g_rackWasBack) {
             playSound(0);
+            haptics::pulse(0, 0.5f, 25);
+            haptics::pulse(1, 0.3f, 25);
         }
         g_rackWasBack = true;
         if (std::exchange(g_spent, false)) {
@@ -670,6 +678,8 @@ void moveRack() {
     } else if (g_rackWasBack && g_rackAt < travel * kMoveHome) {
         g_rackWasBack = false;
         playSound(1);
+        haptics::pulse(0, 0.7f, 30);
+        haptics::pulse(1, 0.5f, 30);
         if (std::exchange(g_unworked, false)) {
             LOG_INFO("Worked, the gun is ready");
         }
@@ -705,10 +715,19 @@ void bend(float drawn) {
     }
 }
 
+// Felt by the hand that pulls, each time the way has grown by another `step`.
+void tick(float before, float now, float step, float strength) {
+    if (std::floor(now / step) > std::floor(before / step)) {
+        haptics::pulse(0, strength, 15);
+    }
+}
+
 void moveString() {
     if (isBow(*g_design)) {
         if (g_holds == Holds::String) {
+            const float before = g_draw;
             g_draw = std::clamp(pulled() / drawLength(), 0.0f, 1.0f);
+            tick(before, g_draw, 0.1f, 0.1f + 0.3f * g_draw);
         }
         bend(g_draw); // also without the hand, or the game would fetch the next arrow and draw it back
         return;
@@ -721,10 +740,13 @@ void moveString() {
         g_crankTurn = wrapDegrees(g_crankTurn + turn);
         // Over the top towards the player winds. The other way it runs free, a ratchet holds the string.
         if (turn > 0 && g_wound < 1) {
+            const float before = g_wound;
             g_wound = std::min(g_wound + turn / kWinding, 1.0f);
+            tick(before, g_wound, 30 / kWinding, 0.15f + 0.2f * g_wound);
             if (g_wound >= 1) {
                 g_unworked = false;
                 LOG_INFO("Wound, the string is drawn");
+                haptics::both(0.6f, 40);
             }
         }
     }
@@ -759,7 +781,9 @@ void letGo() {
         g_fallFrom = g_ammo[0].pose();
     } else if (held == Holds::String) {
         LOG_INFO("String let go at %.0f percent", g_draw * 100);
-        if (g_draw < kDrawnEnough) {
+        if (g_draw >= kDrawnEnough) {
+            haptics::pulse(0, 0.5f, 25);
+        } else {
             unity::field<bool>(g_controller.get(), api.rangedController_charging) = false; // as the game cancels it
         }
         g_draw = 0;
@@ -809,6 +833,7 @@ void button() {
         } else {
             g_open = true;
             g_opened = nowMs();
+            haptics::pulse(1, 0.35f, 25);
             LOG_INFO("Cylinder open, %d rounds", rounds());
         }
     } else if (g_design->drops && !g_open && g_ammo[0].alive()) {
@@ -816,6 +841,7 @@ void button() {
         g_open = g_falling = true;
         g_fallSince = nowMs();
         g_fallFrom = g_ammo[0].pose();
+        haptics::pulse(1, 0.35f, 25);
         LOG_INFO("Magazine dropped, %d rounds in it", rounds());
     }
 }
@@ -899,6 +925,10 @@ bool apart(Object* transform) {
         }
     }
     return false;
+}
+
+bool supports() {
+    return ready() && (g_holds == Holds::Support || g_holds == Holds::Rack);
 }
 
 bool handBusy() {

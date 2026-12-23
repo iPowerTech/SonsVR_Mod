@@ -63,7 +63,7 @@ XrActionSet g_actions = XR_NULL_HANDLE;
 XrAction g_aimAction = XR_NULL_HANDLE, g_gripAction = XR_NULL_HANDLE;
 XrAction g_triggerAction = XR_NULL_HANDLE, g_squeezeAction = XR_NULL_HANDLE, g_stickAction = XR_NULL_HANDLE;
 XrAction g_stickClickAction = XR_NULL_HANDLE, g_primaryAction = XR_NULL_HANDLE, g_secondaryAction = XR_NULL_HANDLE;
-XrAction g_menuAction = XR_NULL_HANDLE;
+XrAction g_menuAction = XR_NULL_HANDLE, g_vibrationAction = XR_NULL_HANDLE;
 XrPath g_handPaths[2] = {};
 XrSpace g_aimSpaces[2] = {}, g_gripSpaces[2] = {};
 XrTime g_lastDisplayTime = 0;
@@ -264,7 +264,8 @@ bool createActions() {
         !create(g_stickClickAction, "stick_click", "Stick pressed", XR_ACTION_TYPE_BOOLEAN_INPUT) ||
         !create(g_primaryAction, "primary", "X or A", XR_ACTION_TYPE_BOOLEAN_INPUT) ||
         !create(g_secondaryAction, "secondary", "Y or B", XR_ACTION_TYPE_BOOLEAN_INPUT) ||
-        !create(g_menuAction, "menu", "Menu", XR_ACTION_TYPE_BOOLEAN_INPUT)) {
+        !create(g_menuAction, "menu", "Menu", XR_ACTION_TYPE_BOOLEAN_INPUT) ||
+        !create(g_vibrationAction, "vibration", "Vibration", XR_ACTION_TYPE_VIBRATION_OUTPUT)) {
         return false;
     }
 
@@ -322,6 +323,9 @@ bool createActions() {
         for (const char* hand : {left, right}) {
             bind(g_aimAction, hand, "aim/pose");
             bind(g_gripAction, hand, "grip/pose");
+        }
+        for (const char* hand : {"/user/hand/left/output/", "/user/hand/right/output/"}) {
+            bind(g_vibrationAction, hand, "haptic");
         }
         for (const Input& input : profile.inputs) {
             bind(input.action, left, input.left);
@@ -1033,6 +1037,25 @@ bool predict(Frame& out) {
     }
     locateHands(out, time);
     return true;
+}
+
+void vibrate(int hand, float strength, float ms) {
+    if (simulator::active()) {
+        LOG_INFO("Vibration: %s %.2f for %.0f ms", hand == 0 ? "left" : "right", strength, ms);
+        return;
+    }
+    if (!g_running || g_aimSpaces[0] == XR_NULL_HANDLE) {
+        return;
+    }
+    XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION};
+    vibration.amplitude = std::clamp(strength, 0.0f, 1.0f);
+    vibration.duration = static_cast<XrDuration>(ms * 1e6f);
+    vibration.frequency = XR_FREQUENCY_UNSPECIFIED;
+    XrHapticActionInfo info{XR_TYPE_HAPTIC_ACTION_INFO};
+    info.action = g_vibrationAction;
+    info.subactionPath = g_handPaths[hand];
+    check(xrApplyHapticFeedback(g_session, &info, reinterpret_cast<const XrHapticBaseHeader*>(&vibration)),
+          "xrApplyHapticFeedback");
 }
 
 Timings takeTimings() {

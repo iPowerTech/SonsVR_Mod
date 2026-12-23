@@ -56,6 +56,7 @@ add_library(sonsvr_core STATIC
     src/cheats.cpp
     src/reload.cpp
     src/grasp.cpp
+    src/haptics.cpp
     src/hook.cpp
     src/il2cpp_api.cpp
     src/input.cpp

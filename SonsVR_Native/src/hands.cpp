@@ -1,6 +1,7 @@
 #include "hands.h"
 
 #include "clock.h"
+#include "haptics.h"
 #include "hook.h"
 #include "log.h"
 
@@ -89,6 +90,31 @@ void hookedContact(Object* self, Object* other, const MethodInfo* method) {
     g_originalContact(self, other, method);
 }
 
+// The game makes one of these sounds for every blow that counted, whatever it met. Its characters have such weapons too.
+void feelBlow(Object* self, float strength, float ms) {
+    if (nowMs() - g_controller.seen < kFreshMs && self == unity::field<Object*>(g_controller.object, api.melee_weaponInfo)) {
+        haptics::pulse(1, strength, ms);
+    }
+}
+
+void (*g_originalSurfaceSound)(Object*, il2cpp::String*, const MethodInfo*) = nullptr;
+void hookedSurfaceSound(Object* self, il2cpp::String* path, const MethodInfo* method) {
+    feelBlow(self, 0.9f, 70);
+    g_originalSurfaceSound(self, path, method);
+}
+
+void (*g_originalArmourSound)(Object*, Object*, const MethodInfo*) = nullptr;
+void hookedArmourSound(Object* self, Object* node, const MethodInfo* method) {
+    feelBlow(self, 1.0f, 60);
+    g_originalArmourSound(self, node, method);
+}
+
+void (*g_originalFleshSound)(Object*, const MethodInfo*) = nullptr;
+void hookedFleshSound(Object* self, const MethodInfo* method) {
+    feelBlow(self, 0.7f, 90);
+    g_originalFleshSound(self, method);
+}
+
 // Items of the right hand; null when it is empty.
 Object* rightHandItem() {
     Object* inventory = api.LocalPlayer_get_Inventory();
@@ -128,7 +154,13 @@ bool install() {
            hook("MeleeWeaponController.Update", api.MeleeWeaponController_Update.address(), &hookedMeleeUpdate,
                 &g_originalMeleeUpdate) &&
            hook("weaponInfo.OnTriggerEnter", api.WeaponInfo_OnTriggerEnter.address(), &hookedContact,
-                &g_originalContact);
+                &g_originalContact) &&
+           hook("weaponInfo.PlaySurfaceHitAudio", api.WeaponInfo_PlaySurfaceHitAudio.address(), &hookedSurfaceSound,
+                &g_originalSurfaceSound) &&
+           hook("weaponInfo.PlayArmourHitAudio", api.WeaponInfo_PlayArmourHitAudio.address(), &hookedArmourSound,
+                &g_originalArmourSound) &&
+           hook("weaponInfo.PlayHitFleshAudio", api.WeaponInfo_PlayHitFleshAudio.address(), &hookedFleshSound,
+                &g_originalFleshSound);
 }
 
 Offer offered() {

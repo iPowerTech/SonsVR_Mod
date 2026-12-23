@@ -1,6 +1,7 @@
 #include "aim.h"
 
 #include "clock.h"
+#include "haptics.h"
 #include "hook.h"
 #include "log.h"
 #include "reload.h"
@@ -134,6 +135,28 @@ ShootFunction* g_originalShoot = nullptr;
 
 // Every shot of the player ends up here, with the direction already chosen. The game may shoot while the arms are
 // where the animation put them, so what counts is where the barrel was last seen.
+// What a shot does to the hands that hold the gun.
+void recoil() {
+    struct Kick {
+        const char* controller;
+        float strength, ms;
+    };
+    constexpr Kick kKicks[] = {{"Shotgun", 1.0f, 140}, {"Rifle", 1.0f, 120}, {"Revolver", 0.9f, 90}, {"CompactPistol", 0.8f, 70},
+                               {"Crossbow", 0.5f, 50}, {"StunGun", 0.4f, 60}};
+    Kick kick{"", 0.4f, 40}; // bows and slingshots
+    const std::string name = isAlive(g_controller.get()) ? il2cpp::className(g_controller.get()) : "";
+    for (const Kick& known : kKicks) {
+        if (name.find(known.controller) != std::string::npos) {
+            kick = known;
+            break;
+        }
+    }
+    haptics::pulse(1, kick.strength, kick.ms);
+    if (reload::supports()) {
+        haptics::pulse(0, kick.strength * 0.7f, kick.ms);
+    }
+}
+
 void hookedShoot(Object* self, Quat rotation, const MethodInfo* method) {
     Object* origin = unity::field<Object*>(self, api.weapon_physicalSpawnPoint);
     if (ofPlayer(self) && fresh(g_barrelSeen) && isAlive(origin)) {
@@ -142,6 +165,7 @@ void hookedShoot(Object* self, Quat rotation, const MethodInfo* method) {
         logOnce(self, "Shot", g_barrel);
         g_lastShot = nowMs();
         reload::shot();
+        recoil();
     }
     g_originalShoot(self, rotation, method);
 }
@@ -161,6 +185,7 @@ void hookedThrow(Object* self, Vec3 direction, Object* visual, Vec3 position, co
         direction = throwDirection(self);
         position = g_ray.position;
         logOnce(self, "Throw", {position, lookAlong(direction)});
+        haptics::pulse(1, 0.4f, 50);
     }
     g_originalThrow(self, direction, visual, position, method);
 }

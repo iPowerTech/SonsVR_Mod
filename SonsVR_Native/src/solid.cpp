@@ -4,6 +4,7 @@
 #include "config.h"
 #include "gameplay.h"
 #include "hands.h"
+#include "haptics.h"
 #include "log.h"
 #include "reload.h"
 
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sonsvr::solid {
@@ -63,6 +65,13 @@ struct Held {
     bool valid = false, through = false;
     float skin = kSkin;
     double last = 0, tried = 0;
+    Pose asked;           // where the controller had the hand in the previous frame
+    int touching = -1;    // the part that met something in this frame
+    Vec3 touchWay;        // out of it
+    double touchedAt = -1e9;
+    float slid = 0;       // metres since the last tick
+
+    void feel(const Pose& wanted, const Pose& before, float dt);
 
     void addPart(Object* transform, Vec3 center, Vec3 half, const char* what);
     bool measure(Object* bone);
@@ -254,6 +263,8 @@ bool Held::moveOut(Pose& at, const Pose& from, float dt) {
                     continue;
                 }
                 report(obstacle.collider, depth);
+                touching = i;
+                touchWay = way;
                 if (obstacle.body != nullptr) {
                     if (attempt == 0) { // gives way
                         const float speed = std::min((depth - skin) / std::max(dt, 0.005f), 2.0f);
@@ -310,6 +321,36 @@ Quat between(Quat a, Quat b, float t) {
     return size > 1e-6f ? Quat{q.x / size, q.y / size, q.z / size, q.w / size} : b;
 }
 
+// A knock when the item meets something, by how fast it came, and light ticks while it is drawn along. Resting against
+// something is not felt.
+void Held::feel(const Pose& wanted, const Pose& before, float dt) {
+    constexpr double kApartMs = 150;
+    constexpr float kSlowest = 0.15f, kFastest = 3.0f; // metres per second
+    constexpr float kTick = 0.03f;
+    if (touching < 0) {
+        slid = 0;
+        return;
+    }
+    const double now = nowMs();
+    const bool met = now - std::exchange(touchedAt, now) > kApartMs;
+    const Pose& part = parts[touching].inHand;
+    if (met) {
+        const Vec3 moved = (wanted * part).position - (asked * part).position;
+        const float speed = -dot(moved, touchWay) / std::max(dt, 0.005f);
+        if (speed > kSlowest) {
+            const float hard = std::min(speed / kFastest, 1.0f);
+            haptics::pulse(side, 0.2f + 0.6f * hard, 20 + 40 * hard);
+        }
+        slid = 0;
+        return;
+    }
+    slid += length((hand * part).position - (before * part).position);
+    if (slid > kTick) {
+        slid = 0;
+        haptics::pulse(side, 0.12f, 15);
+    }
+}
+
 Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
     // Not the bag, the notebook or the backpack: those are looked at, not swung around.
     const Object* now = g_config.solidWeapons && !hands::inVehicle() && gameplay::playing() ? hands::itemIn(side) : nullptr;
@@ -359,12 +400,15 @@ Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
         hand = wanted;
         Pose out = wanted;
         moveOut(out, out, dt);
+        asked = wanted;
         through = length(out.position - wanted.position) > 1e-4f;
         return wanted;
     }
 
     // In small steps, so that nothing is jumped over, and moved out of what is in the way after each: that makes
     // it slide.
+    const Pose before = hand;
+    touching = -1;
     const Quat turn = wanted.rotation * conjugate(hand.rotation);
     const float angle = 2 * std::acos(std::min(1.0f, std::abs(turn.w)));
     const float travel = length(wanted.position - hand.position) + angle * reach;
@@ -386,6 +430,8 @@ Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
             break;
         }
     }
+    feel(wanted, before, dt);
+    asked = wanted;
     return hand;
 }
 

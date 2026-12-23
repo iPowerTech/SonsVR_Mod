@@ -80,6 +80,7 @@ const Setting kSettings[] = {
     SHOWN("ElbowOutward", elbowOutward, 0.1f, 0.8f, 1, "Arms", "Elbows outward"),
     SHOWN("ElbowDown", elbowDown, 0.0f, 0.6f, 1, "Arms", "Elbows down"),
     SHOWN_TOGGLE("LeftHanded", leftHanded, 1, "Controllers", "Left-handed, mirrored buttons"),
+    SHOWN("Vibration", vibration, 0.0f, 1.0f, 1, "Controllers", "Vibration, 0 is off"),
     SHOWN("HudDistance", hudDistance, 0.5f, 5.0f, 1, "Interface", "Display distance"),
     SHOWN("HudWidth", hudWidth, 0.5f, 5.0f, 1, "Interface", "Display width"),
     SHOWN("HudSideways", hudSideways, -1.0f, 1.0f, 1, "Interface", "Display sideways"),

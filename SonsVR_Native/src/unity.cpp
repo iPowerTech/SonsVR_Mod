@@ -156,6 +156,9 @@ bool resolvePlayer() {
     ok &= find(api.Vitals_get_Hydration, vitals, "get_Hydration", {});
     ok &= find(api.Vitals_get_Rested, vitals, "get_Rested", {});
     ok &= find(api.Vitals_ApplyDamage, vitals, "ApplyDamage", {kFloat});
+    auto* gameInput = findClass("Sons.Input", "Sons.Input", "InputSystem");
+    ok &= find(api.InputSystem_RumblePattern, gameInput, "Rumble", {kString, kBool});
+    ok &= find(api.InputSystem_Rumble, gameInput, "Rumble", {kFloat, kFloat, kFloat});
     ok &= find(api.Vitals_SetHealth, vitals, "SetHealth", {kFloat});
     ok &= find(api.Vitals_LoadVitalsFromPlayerData, vitals, "LoadVitalsFromPlayerData", {"Sons.Player.PlayerState"});
     ok &= findOffset(api.stat_current, findClass("Sons.StatSystem", "Sons.StatSystem", "Stat"), "_currentValue");
@@ -186,6 +189,10 @@ bool resolvePlayer() {
     ok &= find(api.MeleeWeaponController_Update, melee, "Update", {});
     ok &= find(api.MeleeWeaponController_OnSwingWeapon, melee, "OnSwingWeapon", {"weaponInfo.SwingType"});
     ok &= findOffset(api.melee_weaponInfo, melee, "_weaponInfo");
+    auto* weaponInfo = findClass(kGame, "", "weaponInfo");
+    ok &= find(api.WeaponInfo_PlaySurfaceHitAudio, weaponInfo, "PlaySurfaceHitAudio", {kString});
+    ok &= find(api.WeaponInfo_PlayArmourHitAudio, weaponInfo, "PlayArmourHitAudio", {"Sons.Weapon.DamageNode"});
+    ok &= find(api.WeaponInfo_PlayHitFleshAudio, weaponInfo, "PlayHitFleshAudio", {});
     ok &= find(api.WeaponInfo_OnTriggerEnter, findClass(kGame, "", "weaponInfo"), "OnTriggerEnter",
                {"UnityEngine.Collider"});
     auto* rangedController = findClass(kGame, "Sons.Weapon", "RangedWeaponController");

@@ -7,6 +7,7 @@
 #include "config.h"
 #include "effects.h"
 #include "gameplay.h"
+#include "haptics.h"
 #include "hands.h"
 #include "hook.h"
 #include "input.h"
@@ -521,6 +522,7 @@ void renderStereo(Object* pipeline, void* context, Object* cameras, const Method
     }
     labels::update();
     cheats::update();
+    haptics::update();
 
     if (camera != nullptr && frame->shouldRender) {
         const Pose head = player::place(*frame, camera, {g_view, menu, settings_panel::isOpen(), cursor, bag, dt});
@@ -673,7 +675,7 @@ bool install() {
         LOG_ERROR("MinHook: %s", MH_StatusToString(status));
         return false;
     }
-    return player::installHooks() && labels::install() && hands::install() && aim::install() && reload::install() && cheats::install() && inventory::install() &&
+    return player::installHooks() && labels::install() && hands::install() && aim::install() && reload::install() && cheats::install() && haptics::install() && inventory::install() &&
            hook("DisplaySettings.SetTargetFrameRate", api.DisplaySettings_SetTargetFrameRate.address(),
                 &hookedSetFrameRate, &g_originalSetFrameRate) &&
            hook("XRLayout.AddCamera", api.XRLayout_AddCamera.address(), &hookedAddCamera, &g_originalAddCamera) &&

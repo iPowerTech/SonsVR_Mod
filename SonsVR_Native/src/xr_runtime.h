@@ -115,6 +115,9 @@ Frame* waitFrame(float fovWidth, float fovHeight);
 bool predict(Frame& out);
 Timings takeTimings();
 
+// Main thread. Lets a controller vibrate, 0 is the left one. Ends what it was doing.
+void vibrate(int hand, float strength, float ms);
+
 // Render thread. Signature dictated by CommandBuffer.IssuePluginEventAndData.
 void __stdcall onRenderEvent(int event, void* data);
 
