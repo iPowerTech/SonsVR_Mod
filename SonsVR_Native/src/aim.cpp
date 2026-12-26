@@ -5,6 +5,7 @@
 #include "hook.h"
 #include "log.h"
 #include "reload.h"
+#include "throwing.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,7 @@ constexpr double kFreshMs = 250;
 constexpr float kDegrees = 0.0174532925f;
 constexpr Vec3 kPalm{0, -0.09f, 0.03f}; // what the right hand holds, seen from its bone
 constexpr float kLongestGun = 1.5f;
+constexpr float kLineAtHand = 0.012f, kLineAtTarget = 0.12f; // metres, how wide the path of a throw is drawn
 constexpr double kSettleMs = 400;       // a grip that lasts this long is not part of a movement
 constexpr double kNextArrowMs = 2500;    // the next arrow is on the string by then
 constexpr float kSameGrip = 0.01f, kSameTurn = 3.0f * kDegrees;
@@ -174,7 +176,7 @@ void hookedShoot(Object* self, Quat rotation, const MethodInfo* method) {
 Vec3 throwDirection(Object* weapon) {
     Object* offsets = unity::field<Object*>(weapon, api.ranged_trajectoryOffsetData);
     const float up = isAlive(offsets) ? unity::field<float>(offsets, api.trajectoryOffset_arcAngle) * kDegrees : 0.0f;
-    return rotate(g_ray.rotation, {0, std::sin(up), std::cos(up)});
+    return rotate(throwing::from().rotation, {0, std::sin(up), std::cos(up)});
 }
 
 using ThrowFunction = void(Object*, Vec3, Object*, Vec3, const MethodInfo*);
@@ -183,7 +185,7 @@ ThrowFunction* g_originalThrow = nullptr;
 void hookedThrow(Object* self, Vec3 direction, Object* visual, Vec3 position, const MethodInfo* method) {
     if (ofPlayer(self) && fresh(g_raySeen)) {
         direction = throwDirection(self);
-        position = g_ray.position;
+        position = throwing::from().position;
         logOnce(self, "Throw", {position, lookAlong(direction)});
         haptics::pulse(1, 0.4f, 50);
     }
@@ -201,8 +203,12 @@ void* hookedSimulate(void* result, Object* self, Vec3 position, Vec3 direction, 
             position = g_barrel.position;
             direction = rotate(g_barrel.rotation, {0, 0, 1});
         } else if (fresh(g_raySeen)) {
-            position = g_ray.position;
+            position = throwing::from().position;
             direction = throwDirection(self);
+        }
+        if (Object* line = unity::field<Object*>(self, api.ranged_trajectoryPath); g_thrown && isAlive(line)) {
+            api.LineRenderer_set_startWidth(line, kLineAtTarget); // the game draws it from there
+            api.LineRenderer_set_endWidth(line, kLineAtHand);
         }
     }
     return g_originalSimulate(result, self, position, direction, method);
@@ -378,6 +384,7 @@ void placed(const Hand& hand) {
         return;
     }
     g_ray = hand.ray;
+    g_handAt = hand.controller;
     g_raySeen = nowMs();
     Object* muzzle = heldMuzzle();
     if (muzzle == nullptr) {
@@ -385,7 +392,6 @@ void placed(const Hand& hand) {
     }
     g_barrel = poseOf(hand.bone) * g_barrelInHand;
     g_palm = poseOf(hand.bone).position + rotate(poseOf(hand.bone).rotation, kPalm);
-    g_handAt = hand.controller;
     if (!api.Transform_IsChildOf(muzzle, hand.bone)) {
         Object* mount = g_mount.get();
         if (!isAlive(mount)) {
@@ -396,6 +402,11 @@ void placed(const Hand& hand) {
         steadyGun(muzzle);
     }
     g_barrelSeen = nowMs();
+}
+
+Object* thrownItem() {
+    return g_thrown && fresh(g_controllerSeen) && fresh(g_raySeen) && isAlive(g_controller.get()) ? g_controller.get()
+                                                                                                 : nullptr;
 }
 
 void trigger(bool pulled) {

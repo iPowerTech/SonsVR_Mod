@@ -7,6 +7,7 @@
 #include "haptics.h"
 #include "log.h"
 #include "reload.h"
+#include "two_hands.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +36,7 @@ constexpr float kSkinSpeed = 0.3f; // metres per second from one to the other
 constexpr float kTooFar = 0.5f;    // metres from the controller at which the weapon goes through after all
 constexpr float kHandle = 0.015f;  // half the thickness of a handle
 constexpr float kThinnest = 0.004f; // half
+constexpr Vec3 kPalm[2] = {{0.03f, 0.095f, 0.005f}, {0, -0.09f, 0.03f}}; // seen from the bones of the hands
 constexpr int kIgnoreRaycastLayer = 2, kImpulse = 1;
 
 // A box that belongs to the weapon.
@@ -168,7 +170,7 @@ bool Held::measure(Object* bone) {
             addPart(model.transform, model.center, model.half, "piece");
             continue;
         }
-        const Vec3 grip = (inverse(poseOf(model.transform)) * poseOf(bone)).position;
+        const Vec3 grip = (inverse(poseOf(model.transform)) * poseOf(bone) * Pose{kPalm[side], {}}).position;
         const float held[3] = {grip.x, grip.y, grip.z}, middle[3] = {model.center.x, model.center.y, model.center.z};
         const float half[3] = {model.half.x, model.half.y, model.half.z};
         const int axis = model.most == half[0] ? 0 : model.most == half[1] ? 1 : 2;
@@ -332,6 +334,12 @@ void Held::feel(const Pose& wanted, const Pose& before, float dt) {
         return;
     }
     const double now = nowMs();
+    const auto pulse = [&](float strength, float ms) {
+        haptics::pulse(side, strength, ms);
+        if (side == 1 && two_hands::holding()) {
+            haptics::pulse(0, strength, ms);
+        }
+    };
     const bool met = now - std::exchange(touchedAt, now) > kApartMs;
     const Pose& part = parts[touching].inHand;
     if (met) {
@@ -339,7 +347,7 @@ void Held::feel(const Pose& wanted, const Pose& before, float dt) {
         const float speed = -dot(moved, touchWay) / std::max(dt, 0.005f);
         if (speed > kSlowest) {
             const float hard = std::min(speed / kFastest, 1.0f);
-            haptics::pulse(side, 0.2f + 0.6f * hard, 20 + 40 * hard);
+            pulse(0.2f + 0.6f * hard, 20 + 40 * hard);
         }
         slid = 0;
         return;
@@ -347,13 +355,13 @@ void Held::feel(const Pose& wanted, const Pose& before, float dt) {
     slid += length((hand * part).position - (before * part).position);
     if (slid > kTick) {
         slid = 0;
-        haptics::pulse(side, 0.12f, 15);
+        pulse(0.12f, 15);
     }
 }
 
 Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
     // Not the bag, the notebook or the backpack: those are looked at, not swung around.
-    const Object* now = g_config.solidWeapons && !hands::inVehicle() && gameplay::playing() ? hands::itemIn(side) : nullptr;
+    const Object* now = !hands::inVehicle() && gameplay::playing() ? hands::itemIn(side) : nullptr;
     if (now == nullptr || !isAlive(bone) || !isAlive(player)) {
         solid::letGo(side);
         return wanted;
@@ -381,6 +389,10 @@ Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
         return wanted;
     }
     follow(bone);
+    if (!g_config.solidWeapons) {
+        valid = false;
+        return wanted;
+    }
     const float dt = static_cast<float>(std::min(time - last, 100.0) * 0.001);
     last = time;
     const float allowed = side == 1 && hands::striking() ? kBite : kSkin; // blades are in the right hand
@@ -436,6 +448,24 @@ Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
 }
 
 } // namespace
+
+bool shaft(Shaft& shaft) {
+    const Held& held = g_held[1];
+    if (held.item == nullptr || held.count == 0) {
+        return false;
+    }
+    const Part& handle = held.parts[0]; // always the first
+    const Vec3 half = handle.half;
+    const Vec3 axis = half.x >= half.y && half.x >= half.z ? Vec3{half.x, 0, 0}
+                      : half.y >= half.z                   ? Vec3{0, half.y, 0}
+                                                           : Vec3{0, 0, half.z};
+    const Vec3 way = rotate(handle.inHand.rotation, axis);
+    shaft = {handle.inHand.position - way, handle.inHand.position + way};
+    if (length(shaft.butt) > length(shaft.head)) {
+        std::swap(shaft.butt, shaft.head);
+    }
+    return true;
+}
 
 void letGo(int side) {
     g_held[side].valid = false;

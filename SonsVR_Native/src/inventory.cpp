@@ -253,11 +253,17 @@ void drawBeam(xr::Frame& frame, Object* events, const xr::Hand& hand, const Pose
     }
 }
 
-// What is nearest to the hand. Inside of several, the one whose middle is nearest.
-Object* touched(Object* events, Vec3 hand) {
-    constexpr float kReach = 0.07f; // metres, a hand is not a point
-    auto* list = api.Physics_OverlapSphere(hand, kReach, unity::field<int>(events, api.mouseEvents_layerMask),
-                                           unity::kDefaultTriggers);
+// What the fingers or the palm are on, and where. On several, the one whose middle is nearest to the fingers.
+Object* touched(Object* events, const Pose& hand, Vec3& at) {
+    // Seen from the bone of the left hand: the tips of the fingers and the thumb, the middle of the fingers, the palm.
+    constexpr Vec3 kSkin[] = {{0.039f, 0.168f, -0.029f}, {0.048f, 0.173f, 0.0f},    {0.040f, 0.164f, 0.022f},
+                              {0.042f, 0.129f, 0.046f},  {0.061f, 0.096f, -0.053f}, {0.009f, 0.129f, -0.034f},
+                              {0.010f, 0.137f, -0.007f}, {0.004f, 0.128f, 0.017f},  {0.020f, 0.085f, 0.0f}};
+    constexpr Vec3 kMiddle{0.03f, 0.125f, 0.0f}, kFingers{0.026f, 0.160f, -0.003f};
+    constexpr float kHand = 0.11f, kTouch = 0.02f; // metres: around the middle, thickness of a finger and a little more
+    const Vec3 fingers = (hand * Pose{kFingers, {}}).position;
+    auto* list = api.Physics_OverlapSphere((hand * Pose{kMiddle, {}}).position, kHand,
+                                           unity::field<int>(events, api.mouseEvents_layerMask), unity::kDefaultTriggers);
     Object* nearest = nullptr;
     float best = 0;
     for (int i = 0; list != nullptr && i < il2cpp::arrayLength(list); ++i) {
@@ -265,11 +271,23 @@ Object* touched(Object* events, Vec3 hand) {
         if (!isAlive(collider)) {
             continue;
         }
-        const float middle = length(api.Collider_get_bounds(collider).center - hand);
-        const float distance = length(api.Collider_ClosestPoint(collider, hand) - hand) + middle * 0.1f;
+        float gap = kTouch;
+        Vec3 contact;
+        for (const Vec3 point : kSkin) {
+            const Vec3 skin = (hand * Pose{point, {}}).position, surface = api.Collider_ClosestPoint(collider, skin);
+            if (length(surface - skin) < gap) {
+                gap = length(surface - skin);
+                contact = surface;
+            }
+        }
+        if (gap >= kTouch) {
+            continue;
+        }
+        const float distance = gap + length(api.Collider_get_bounds(collider).center - fingers) * 0.1f;
         if (nearest == nullptr || distance < best) {
             nearest = collider;
             best = distance;
+            at = contact;
         }
     }
     return nearest;
@@ -448,16 +466,15 @@ void point(xr::Frame& frame, Object* camera, const Pose& toWorld) {
     }
 }
 
-void reach(const xr::Frame& frame, Object* camera, const Pose& toWorld) {
+void reach(Object* camera, const Pose* hand) {
     Object* events = takeRay(camera, 0);
     if (events == nullptr) {
         return;
     }
     hideArrow();
-    const xr::Hand& hand = frame.hands[0];
-    const Vec3 at = (toWorld * hand.grip).position;
-    Pose ray{at + Vec3{0, 1000, 0}, lookAlong({0, 1, 0})}; // at nothing
-    Object* item = hand.valid ? touched(events, at) : nullptr;
+    Pose ray{{0, 5000, 0}, lookAlong({0, 1, 0})}; // at nothing
+    Vec3 at;
+    Object* item = hand != nullptr ? touched(events, *hand, at) : nullptr;
     g_touching = item != nullptr && rayThrough(events, item, at, ray);
     g_onItem = false; // there is nothing to drop here, the back button closes the bag
     giveRay(events, ray);

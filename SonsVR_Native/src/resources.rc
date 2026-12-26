@@ -1,2 +1,4 @@
 // Background of the page "Controllers" in the settings.
 CONTROLLERS RCDATA "../SupportFiles/ControllerLayout.png"
+// Shown while the height of the player is measured.
+CALIBRATION RCDATA "../SupportFiles/HeightCalibration.png"

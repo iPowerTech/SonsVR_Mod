@@ -4,6 +4,8 @@
 
 namespace sonsvr {
 
+constexpr float kEyesAboveAnchor = 0.19f; // metres from what the game hangs its camera from to the eyes of the character
+
 // Runtime settings, read from SonsVR.ini next to the game executable. A missing file or key means the
 // default below.
 struct Config {
@@ -23,9 +25,13 @@ struct Config {
 
     // Viewpoint
     float positionalRange = 0.30f;   // metres the head may move from the game's viewpoint
-    float eyeHeight = 0.19f;         // metres above the point the game hangs its camera from
+    float eyeHeight = kEyesAboveAnchor;         // metres above the point the game hangs its camera from
     float viewSideways = 0.0f;
     float viewForward = 0.0f;
+    float headsetHeight = 0;         // metres above the floor when calibrated, 0 = whenever the view is centred
+    bool seated = false;             // only the stick crouches
+    bool physicalCrouch = true;      // the character crouches when the player does
+    float darkEdges = 0.5f;          // while moved by a stick, 0 = never
     float menuRaise = 0.65f;         // metres the viewpoint is raised behind a menu of the title screen
 
     // Controllers
@@ -88,6 +94,8 @@ struct Config {
 
 extern Config g_config;
 
+constexpr float kStandingAnchor = 1.69f; // metres the game hangs the camera above the feet of a standing character
+
 // One line of the settings, for the file and, when it has a label, for the panel in the headset.
 struct Setting {
     const wchar_t* key;
@@ -98,6 +106,7 @@ struct Setting {
     const wchar_t* group;
     const wchar_t* label; // null when it is only in the file
     bool cheat = false;   // on the page of the cheats
+    bool measured = false; // found by the mod, not set by hand
 
     float read() const { return number != nullptr ? *number : (*toggle ? 1.0f : 0.0f); }
     void write(float value) const;

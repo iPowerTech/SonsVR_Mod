@@ -1,16 +1,21 @@
 #include "player.h"
+#include "reach.h"
 #include "reload.h"
 
 #include "aim.h"
 #include "clock.h"
 #include "config.h"
 #include "gameplay.h"
+#include "grasp.h"
+#include "height.h"
 #include "hook.h"
 #include "inventory.h"
 #include "log.h"
 #include "pointer.h"
 #include "simulator.h"
 #include "solid.h"
+#include "throwing.h"
+#include "two_hands.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +56,24 @@ Vec3 g_lastCameraPosition;
 Ref g_player, g_character, g_anchor; // game object, controller, transform the camera hangs from
 Ref g_rotators[2];
 
+// The height of the head
+constexpr float kLowestEyes = 0.25f;  // metres above the feet
+float g_standing = 0;      // height of the tracking space at which the head is that of the standing character
+float g_tall = 0;          // how far that is above the real floor
+bool g_followDown = false; // the view goes as far down as the head does
+bool g_lastSeated = false;
+
+// Crouching because the player does. The game then lowers its camera, which the view must not do a second time.
+height::Crouch g_crouch;
+bool g_crouched = false;
+bool g_ownDescent = false;           // of the character: the player went down first
+float g_descentShown = 1;            // part of what the game lowers its camera by that is seen
+float g_anchorAbove = kStandingAnchor; // as it is while the character stands
+
+// Being moved without moving
+float g_darkness = 0;
+Vec3 g_lastFeet;
+
 int g_turnFrames = 0;
 bool g_shouldersLead = false, g_bodyDone = false, g_lastFollow = false;
 Vec2 g_walk;
@@ -84,11 +107,46 @@ struct MovedBone {
         moved = api.Transform_get_localPosition(transform);
     }
 };
-MovedBone g_pelvis, g_shoulders[2];
+MovedBone g_pelvis, g_shoulders[2], g_hands[2];
+
+struct TurnedBone {
+    Ref bone;
+    Quat rest, turned; // in its parent
+
+    static Quat local(Object* transform) {
+        return conjugate(api.Transform_get_rotation(api.Transform_get_parent(transform))) *
+               api.Transform_get_rotation(transform);
+    }
+    void putBack() {
+        if (isAlive(bone.get()) && angleBetween(local(bone.get()), turned) < 1e-3f) {
+            api.Transform_set_localRotation(bone.get(), rest);
+        }
+        bone.set(nullptr);
+    }
+    void turnInWorld(Object* transform, Quat to) {
+        turn(transform, conjugate(api.Transform_get_rotation(api.Transform_get_parent(transform))) * to);
+    }
+    void turn(Object* transform, Quat to) {
+        bone.set(transform);
+        rest = local(transform);
+        api.Transform_set_localRotation(transform, to);
+        turned = to;
+    }
+};
+TurnedBone g_foreArms[2][3]; // the forearm at the elbow, in the middle and at its end, for each side
+TurnedBone g_legs[2][3];      // thigh, shin and foot, for each side
+float g_rolls[2] = {};       // of the hands, in degrees, without a jump at half a turn
 
 void putBonesBack() {
-    for (MovedBone* bone : {&g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
+    for (MovedBone* bone : {&g_hands[0], &g_hands[1], &g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
         bone->putBack();
+    }
+    for (auto* bones : {&g_foreArms, &g_legs}) {
+        for (auto& side : *bones) {
+            for (TurnedBone& bone : side) {
+                bone.putBack();
+            }
+        }
     }
 }
 
@@ -107,9 +165,19 @@ bool g_bodyHidden = false, g_packExcluded = false;
 Object* transformOf(Object* component) { return api.Component_get_transform(component); }
 
 Vec3 clampedOffset(Vec3 tracked) {
-    const Vec3 offset = tracked - g_neutral;
-    const float distance = length(offset);
-    return distance > g_config.positionalRange ? offset * (g_config.positionalRange / distance) : offset;
+    Vec3 offset = tracked - Vec3{g_neutral.x, g_standing, g_neutral.z};
+    const float range = g_config.positionalRange, distance = std::hypot(offset.x, offset.z);
+    if (distance > range) {
+        offset.x *= range / distance;
+        offset.z *= range / distance;
+    }
+    float lowest = -range;
+    if (g_followDown && isAlive(g_player.get())) {
+        const float feet = api.Transform_get_position(api.GameObject_get_transform(g_player.get())).y;
+        lowest = std::min(lowest, feet + kLowestEyes - g_origin.y);
+    }
+    offset.y = std::clamp(offset.y, lowest, range);
+    return offset;
 }
 
 Pose headInWorld(const Pose& tracked) {
@@ -117,12 +185,96 @@ Pose headInWorld(const Pose& tracked) {
     return {g_origin + rotate(heading, clampedOffset(tracked.position)), heading * tracked.rotation};
 }
 
+float anchorAboveFeet() {
+    return api.Transform_get_position(g_anchor.get()).y -
+           api.Transform_get_position(api.GameObject_get_transform(g_player.get())).y;
+}
+
+// How far the game has its camera below where it is while the character stands.
+float descent() {
+    constexpr float kDeepest = 0.8f;
+    if (!isAlive(g_anchor.get()) || !isAlive(g_player.get())) {
+        return 0;
+    }
+    return std::clamp(g_anchorAbove - anchorAboveFeet(), 0.0f, kDeepest);
+}
+
+// From where the head of the player is that the character has its head at.
+void measureHead(const xr::Frame& frame) {
+    constexpr float kUsual = 1.6f, kSitting = 1.3f; // metres of the eyes above the floor
+    const bool calibrated = g_view != View::Other && g_config.headsetHeight > 0 && frame.floorKnown;
+    g_standing = calibrated ? frame.floor + g_config.headsetHeight : g_neutral.y;
+    g_tall = frame.floorKnown ? g_standing - frame.floor : kUsual;
+    // Someone sitting only bends over; the character then stays on its feet.
+    g_followDown = g_view != View::Other && g_config.physicalCrouch && !g_config.seated && g_tall > kSitting;
+}
+
+void crouch(const xr::Frame& frame, const Situation& now) {
+    constexpr float kSettled = 0.03f, kFade = 5.0f;  // metres, per second
+    Object* character = g_character.get();
+    if (!isAlive(character) || !isAlive(g_anchor.get()) || !isAlive(g_player.get())) {
+        return;
+    }
+    bool& asked = unity::field<bool>(character, api.character_shouldCrouch);
+    const bool active = unity::field<bool>(character, api.character_crouching);
+    const float above = anchorAboveFeet();
+    if (!active && !asked && std::abs(above - kStandingAnchor) < 0.1f) {
+        g_anchorAbove = above;
+    }
+    const float down = descent();
+    if (!now.menu && !now.settings) {
+        const bool wanted = g_followDown && g_crouch.update(1 + (frame.head.position.y - g_standing) / g_tall);
+        if (wanted != g_crouched) {
+            g_crouched = wanted;
+            LOG_INFO("The player %s, head %.2f m below standing", wanted ? "crouches" : "gets up",
+                     g_standing - frame.head.position.y);
+            if (!wanted) {
+                api.FirstPersonCharacter_StandUp(character);
+            } else if (down < kSettled) {
+                g_ownDescent = true;
+                g_descentShown = 0;
+            }
+        }
+        if (wanted && !asked && api.FirstPersonCharacter_CanCrouch(character)) {
+            asked = true;
+        }
+    }
+    if (!g_crouched && !active && down < kSettled) {
+        g_ownDescent = false;
+        g_descentShown = 1;
+    }
+    // Under something low the character stays down, and so does the view.
+    const bool stuck = !g_crouched && active && unity::field<bool>(character, api.character_noRoomToStand);
+    const float target = g_ownDescent && !stuck ? 0.0f : 1.0f, step = kFade * now.dt;
+    g_descentShown += std::clamp(target - g_descentShown, -step, step);
+}
+
 void updateOrigin() {
     // The camera itself is written every frame, so what it hangs from is the only clean reference.
     if (isAlive(g_anchor.get())) {
-        g_origin = api.Transform_get_position(g_anchor.get()) + Vec3{0, g_config.eyeHeight, 0} +
+        const float up = g_config.eyeHeight + descent() * (1 - g_descentShown);
+        g_origin = api.Transform_get_position(g_anchor.get()) + Vec3{0, up, 0} +
                    rotate(fromYaw(g_yaw), {g_config.viewSideways, 0, g_config.viewForward});
     }
+}
+
+// How dark the edges of the view should be: for as long as something other than the player moves the view.
+float darkness(const xr::Frame& frame, const Situation& now) {
+    constexpr float kFull = 2.0f, kIgnored = 0.3f;    // metres per second
+    constexpr float kDarken = 6.0f, kLighten = 2.5f;  // per second
+    if (now.view != View::FirstPerson || now.menu || !isAlive(g_player.get()) || now.dt <= 0) {
+        return g_darkness = 0;
+    }
+    const Vec3 feet = api.Transform_get_position(api.GameObject_get_transform(g_player.get()));
+    const float moved = length(feet - g_lastFeet), speed = moved < kCut ? moved / now.dt : 0;
+    g_lastFeet = feet;
+    float target = std::clamp((speed - kIgnored) / (kFull - kIgnored), 0.0f, 1.0f);
+    const float push = std::abs(frame.hands[gameplay::mainHand()].stick.x);
+    if (g_config.smoothTurn && g_turnFrames > 0 && push > kStickRest) {
+        target = std::max(target, push);
+    }
+    g_darkness += std::clamp(target - g_darkness, -kLighten * now.dt, kDarken * now.dt);
+    return g_darkness * g_config.darkEdges;
 }
 
 void turn(const xr::Frame& frame, const Situation& now) {
@@ -139,6 +291,7 @@ void turn(const xr::Frame& frame, const Situation& now) {
         if (g_snapReady) {
             g_snapReady = false;
             g_yaw = wrapDegrees(g_yaw + (x > 0 ? g_config.snapAngle : -g_config.snapAngle));
+            g_darkness = std::max(g_darkness, 0.6f);
             g_turnFrames = kTurnFrames;
         }
     } else if (std::abs(x) < kStickRest) {
@@ -285,6 +438,44 @@ void holdItem(int side, Object* solver, Object* references, Object* upperArm, bo
 
 // The game keeps the body well behind the camera, more so when looking down, and leaves it there when the player leans.
 // The shoulders belong under the neck: that brings the belt within reach and lets the arms go as far as real ones.
+struct Leg {
+    Object* thigh = nullptr;
+    Object* shin = nullptr;
+    Object* foot = nullptr;
+    Pose sole; // of the foot, as animated
+};
+
+// What the solver calls the calf is the foot, its own legs are of no use.
+Leg findLeg(int side, Object* references) {
+    Leg leg;
+    leg.foot = unity::field<Object*>(references, side == 0 ? api.references_leftCalf : api.references_rightCalf);
+    leg.shin = isAlive(leg.foot) ? api.Transform_get_parent(leg.foot) : nullptr;
+    leg.thigh = isAlive(leg.shin) ? api.Transform_get_parent(leg.shin) : nullptr;
+    if (isAlive(leg.thigh)) {
+        leg.sole = {api.Transform_get_position(leg.foot), api.Transform_get_rotation(leg.foot)};
+    }
+    return leg;
+}
+
+// The hips have moved, the foot stays on the ground: the knee bends.
+void bendLeg(int side, const Leg& leg, Vec3 goal, Vec3 ahead) {
+    constexpr float kStraight = 0.999f, kAhead = 0.05f; // part of the length, metres
+    const Vec3 hip = api.Transform_get_position(leg.thigh), knee = api.Transform_get_position(leg.shin);
+    const float upper = length(knee - hip), lower = length(api.Transform_get_position(leg.foot) - knee);
+    const Vec3 down = normalized(goal - hip);
+    const float reach = std::clamp(length(goal - hip), std::abs(upper - lower) + 0.01f, (upper + lower) * kStraight);
+    const Vec3 bent = knee - hip + ahead * kAhead; // a straight leg does not tell which way its knee goes
+    const Vec3 out = normalized(bent - down * dot(bent, down));
+    const float along = (upper * upper - lower * lower + reach * reach) / (2 * reach);
+    const Vec3 newKnee = hip + down * along + out * std::sqrt(std::max(0.0f, upper * upper - along * along));
+
+    g_legs[side][0].turnInWorld(leg.thigh, turnBetween(knee - hip, newKnee - hip) * api.Transform_get_rotation(leg.thigh));
+    const Vec3 at = api.Transform_get_position(leg.shin);
+    g_legs[side][1].turnInWorld(leg.shin, turnBetween(api.Transform_get_position(leg.foot) - at, hip + down * reach - at) *
+                                              api.Transform_get_rotation(leg.shin));
+    g_legs[side][2].turnInWorld(leg.foot, leg.sole.rotation);
+}
+
 void placeBody(Object* biped, const xr::Frame& frame, float dt) {
     Object* references = unity::field<Object*>(biped, api.biped_references);
     if (references == nullptr) {
@@ -311,7 +502,15 @@ void placeBody(Object* biped, const xr::Frame& frame, float dt) {
         offset.x *= kFarthestBody / distance;
         offset.z *= kFarthestBody / distance;
     }
-    g_pelvis.move(pelvis, offset * g_bodyWeight);
+    offset = offset * g_bodyWeight;
+    const Leg legs[2] = {findLeg(0, references), findLeg(1, references)};
+    g_pelvis.move(pelvis, offset);
+    const Vec3 ahead = rotate(api.Transform_get_rotation(api.GameObject_get_transform(g_player.get())), {0, 0, 1});
+    for (int i = 0; i < 2; ++i) {
+        if (isAlive(legs[i].thigh) && offset.y != 0) {
+            bendLeg(i, legs[i], legs[i].sole.position + Vec3{offset.x, 0, offset.z}, ahead);
+        }
+    }
 }
 
 // The arms of the character are shorter than those of most players. What is missing is taken from the shoulder, which
@@ -349,6 +548,7 @@ void driveArms(Object* biped, const xr::Frame& frame, aim::Hand (&hands)[2]) {
         hands[i].ray = toWorld * frame.hands[i].aim;
     }
     aim::hold(hands[1], hands[0]);
+    two_hands::steady(hands[1], hands[0]);
     bool attached = false;
     // The right one first: the left one may hold on to what it carries.
     for (int i = 1; i >= 0; --i) {
@@ -360,14 +560,46 @@ void driveArms(Object* biped, const xr::Frame& frame, aim::Hand (&hands)[2]) {
             }
             setArm(solver, placeElbow(i, upperArm), hands[i]);
             holdItem(i, solver, references, upperArm, hands[i].tracked && !attached);
-            Pose barrel;
-            if (i == 1 && hands[1].tracked &&
-                aim::heldBy({unity::field<Vec3>(solver, api.ik_position), unity::field<Quat>(solver, api.ik_rotation)},
-                            barrel)) {
-                attached = reload::attach(barrel, hands[0]);
+            if (i == 1 && hands[1].tracked) {
+                const Pose right{unity::field<Vec3>(solver, api.ik_position), unity::field<Quat>(solver, api.ik_rotation)};
+                Pose barrel;
+                attached = (aim::heldBy(right, barrel) && reload::attach(barrel, hands[0])) ||
+                           two_hands::attach(right, hands[0]);
             }
         }
     }
+}
+
+// The solver turns the hand and leaves the forearm as it is, which wrings the skin of the wrist. The forearm has bones
+// to spread that turn. The skin and the jacket were each modelled with the hand turned another way, 82 degrees apart,
+// and the bones differ by 30 and by another 55 percent of that. Palms of players turn up further than in either, and
+// then the forearm begins to turn at the elbow.
+void turnForeArm(int side, Object* biped, Object* hand) {
+    constexpr float kModelled = 66.0f, kMiddle = 0.30f, kEnd = 0.55f, kElbow = 0.25f; // degrees, parts
+    constexpr float kNatural = 90.0f, kFarthest = 200.0f; // degrees: between palm up and palm down, and from there
+    Object* references = unity::field<Object*>(biped, api.biped_references);
+    Object* foreArm = unity::field<Object*>(references, side == 0 ? api.references_leftForearm : api.references_rightForearm);
+    Object* end = api.Transform_get_parent(hand);
+    Object* middle = isAlive(end) ? api.Transform_get_parent(end) : nullptr;
+    Object* start = isAlive(middle) ? api.Transform_get_parent(middle) : nullptr;
+    if (!isAlive(start) || !isAlive(foreArm) || api.Transform_get_parent(start) != foreArm) {
+        return;
+    }
+    const Quat held = api.Transform_get_rotation(hand);
+    const Vec3 at = api.Transform_get_position(hand);
+    float roll = rollOf(conjugate(api.Transform_get_rotation(start)) * held);
+    roll = g_rolls[side] + wrapDegrees(roll - g_rolls[side]);
+    if (std::abs(roll - kNatural) > kFarthest) {
+        roll = kNatural + wrapDegrees(roll - kNatural);
+    }
+    g_rolls[side] = roll;
+    const float atElbow = std::max(roll - kModelled, 0.0f) * kElbow;
+    roll -= atElbow;
+    g_foreArms[side][0].turn(start, TurnedBone::local(start) * fromYaw(atElbow));
+    g_foreArms[side][1].turn(middle, fromYaw((roll - kModelled) * kMiddle));
+    g_foreArms[side][2].turn(end, fromYaw((roll - kModelled) * kEnd));
+    api.Transform_set_rotation(hand, held);
+    g_hands[side].move(hand, at - api.Transform_get_position(hand)); // the bones are not quite in a line
 }
 
 // The arms are solved after the animation and before the skin is computed, which is long before the frame
@@ -385,8 +617,16 @@ void hookedLateUpdate(Object* self, const MethodInfo* method) {
             aim::Hand hands[2];
             driveArms(self, frame, hands);
             g_originalLateUpdate(self, method);
+            for (int i = 0; i < 2; ++i) {
+                if (hands[i].tracked && hands[i].bone != nullptr && g_config.armStrength > 0) {
+                    turnForeArm(i, self, hands[i].bone);
+                }
+            }
+            throwing::look(headInWorld(frame.head));
             aim::placed(hands[1]);
             reload::placed(hands[0]);
+            grasp::close(1, hands[1].bone, nullptr, hands[1].tracked);
+            reach::placed(hands);
             return;
         }
     }
@@ -395,6 +635,39 @@ void hookedLateUpdate(Object* self, const MethodInfo* method) {
         g_bodyWeight = 0;
     }
     g_originalLateUpdate(self, method);
+}
+
+// Looking down, the game bends the character over and takes its camera down and forward with it. The neck of the player
+// has already done that, and the body goes where the head is. So the animation is told that the look is level.
+void (*g_originalLookAngle)(Object*, float, const MethodInfo*) = nullptr;
+constexpr float kUnknown = 1000.0f;
+float g_lookedDown = kUnknown; // degrees
+void hookedLookAngle(Object* self, float last, const MethodInfo* method) {
+    Object* camera = g_view == View::FirstPerson && g_driving && nowMs() - g_lastPlace < 500
+                         ? api.LocalPlayer_get_MainCam()
+                         : nullptr;
+    if (!isAlive(camera) || unity::field<bool>(self, api.animatorControl_isNetworkPlayer) ||
+        api.PlayerAnimatorControl_get_IsSwimming(self)) {
+        g_lookedDown = kUnknown;
+        g_originalLookAngle(self, last, method);
+        return;
+    }
+    Object* transform = transformOf(camera);
+    const Quat rotation = api.Transform_get_rotation(transform);
+    g_lookedDown = -std::asin(std::clamp(rotate(rotation, {0, 0, 1}).y, -1.0f, 1.0f)) / kDegrees;
+    api.Transform_set_rotation(transform, yawOnly(rotation));
+    g_originalLookAngle(self, last, method);
+    api.Transform_set_rotation(transform, rotation);
+}
+
+// Nodding is an answer to the companions, and is told from the same angle.
+void (*g_originalNodding)(Object*, float, const MethodInfo*) = nullptr;
+void hookedNodding(Object* self, float angle, const MethodInfo* method) {
+    constexpr float kFull = 82.0f, kUp = -1.0f, kDown = 0.75f, kLevel = 0.1f; // as the game works it out
+    if (g_lookedDown != kUnknown && !unity::field<bool>(self, api.animatorControl_isNetworkPlayer)) {
+        angle = std::clamp(g_lookedDown / kFull, kUp, kDown) - kLevel;
+    }
+    g_originalNodding(self, angle, method);
 }
 
 void switchArms(bool on) {
@@ -459,8 +732,15 @@ void findPlayer() {
     if (player != g_player.get()) {
         g_player.set(player);
         g_biped.set(nullptr);
-        for (MovedBone* bone : {&g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
+        for (MovedBone* bone : {&g_hands[0], &g_hands[1], &g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
             bone->bone.set(nullptr);
+        }
+        for (auto* bones : {&g_foreArms, &g_legs}) {
+            for (auto& side : *bones) {
+                for (TurnedBone& bone : side) {
+                    bone.bone.set(nullptr);
+                }
+            }
         }
         LOG_INFO("Player %s", isAlive(player) ? "found" : "missing");
     }
@@ -477,6 +757,7 @@ void placeFirstPerson(xr::Frame& frame, Object* camera, const Situation& now) {
     if (!g_bodyDone) {
         alignBody(frame, now.dt);
     }
+    crouch(frame, now);
     updateOrigin();
     // The key alone would switch running on and off by turns when the game is set to a sprint toggle. This
     // is the override the game has for itself.
@@ -493,7 +774,8 @@ void placeFirstPerson(xr::Frame& frame, Object* camera, const Situation& now) {
     // The book is a thing in the world and is pointed at like one.
     const xr::Hand& hand = frame.hands[pointer::activeHand()];
     if (now.bag && !now.menu && !now.settings) {
-        inventory::reach(frame, camera, head * inverse(frame.head));
+        const Pose left = wristOf(frame.hands[0], head * inverse(frame.head), true);
+        inventory::reach(camera, frame.hands[0].valid ? &left : nullptr);
     } else if (now.cursor && !now.menu && !now.settings) {
         inventory::point(frame, camera, head * inverse(frame.head));
     } else if (now.menu && hand.valid) {
@@ -524,7 +806,11 @@ void placeOther(Object* camera, bool menu) {
 
 bool installHooks() {
     return hook("SolverManager.LateUpdate", api.SolverManager_LateUpdate.address(), &hookedLateUpdate,
-                &g_originalLateUpdate);
+                &g_originalLateUpdate) &&
+           hook("PlayerAnimatorControl.UpdateCameraAngleParams",
+                api.PlayerAnimatorControl_UpdateCameraAngleParams.address(), &hookedLookAngle, &g_originalLookAngle) &&
+           hook("PlayerAnimatorControl.TrackNodding", api.PlayerAnimatorControl_TrackNodding.address(), &hookedNodding,
+                &g_originalNodding);
 }
 
 void bind(Object* camera, View view) {
@@ -553,12 +839,21 @@ void recentre() {
     g_keepFacing = g_view == View::FirstPerson;
 }
 
+void centreHead() {
+    g_haveNeutral = false;
+}
+
 Pose place(xr::Frame& frame, Object* camera, const Situation& now) {
+    if (g_config.seated != g_lastSeated) {
+        g_lastSeated = g_config.seated;
+        g_haveNeutral = false;
+    }
     if (!g_haveNeutral) {
         g_haveNeutral = true;
         g_neutral = frame.head.position;
-        LOG_INFO("View centred, head at %.2f m", g_neutral.y);
+        LOG_INFO("View centred, head at %.2f m, floor at %.2f m", g_neutral.y, frame.floor);
     }
+    measureHead(frame);
     if (g_alignYaw) {
         g_alignYaw = false;
         const float ahead = g_keepFacing ? g_facing : yawOf(api.Transform_get_rotation(transformOf(camera)));
@@ -594,9 +889,14 @@ Pose place(xr::Frame& frame, Object* camera, const Situation& now) {
     } else {
         showBody();
     }
+    frame.darkness = darkness(frame, now);
     g_bodyDone = false;
     g_lastPlace = nowMs();
     return head;
+}
+
+bool crouching() {
+    return g_crouched;
 }
 
 void letGo() {

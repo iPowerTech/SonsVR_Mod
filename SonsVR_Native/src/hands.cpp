@@ -4,6 +4,8 @@
 #include "haptics.h"
 #include "hook.h"
 #include "log.h"
+#include "reach.h"
+#include "two_hands.h"
 
 #include <iterator>
 #include <string>
@@ -61,6 +63,7 @@ struct Controller {
     Object* object = nullptr; // only valid while fresh
     double seen = -1e9;
     bool spear = false, tool = false;
+    SecondHand second = SecondHand::None;
 } g_controller;
 UpdateFunction* g_originalMeleeUpdate = nullptr;
 
@@ -94,6 +97,9 @@ void hookedContact(Object* self, Object* other, const MethodInfo* method) {
 void feelBlow(Object* self, float strength, float ms) {
     if (nowMs() - g_controller.seen < kFreshMs && self == unity::field<Object*>(g_controller.object, api.melee_weaponInfo)) {
         haptics::pulse(1, strength, ms);
+        if (two_hands::holding()) {
+            haptics::pulse(0, strength * 0.8f, ms);
+        }
     }
 }
 
@@ -126,6 +132,42 @@ bool isWeapon(Object* item) {
     return data != nullptr && (unity::field<int>(data, api.itemData_type) & api.itemTypes_weapons) != 0;
 }
 
+il2cpp::Ref g_equipped; // the last item that came to a hand
+double g_equippedAt = -1e9;
+bool (*g_originalTryEquip)(Object*, Object*, bool, bool, uint64_t, bool, bool, const MethodInfo*) = nullptr;
+bool hookedTryEquip(Object* self, Object* item, bool fromWorld, bool memorize, uint64_t slot, bool skipObject,
+                    bool firstLook, const MethodInfo* method) {
+    const bool taken = g_originalTryEquip(self, item, fromWorld, memorize, slot, skipObject, firstLook, method);
+    if (taken && item != nullptr && self == api.LocalPlayer_get_Inventory()) {
+        g_equipped.set(item);
+        g_equippedAt = nowMs();
+    }
+    return taken;
+}
+
+// The game tosses things away in front of the body.
+bool g_dropping = false;
+Vec3 g_dropSpeed;
+void (*g_originalDropItem)(int, Object*, bool, Object**, int, const MethodInfo*) = nullptr;
+void hookedDropItem(int id, Object* item, bool fake, Object** result, int count, const MethodInfo* method) {
+    g_originalDropItem(id, item, fake, result, count, method);
+    if (g_dropping && result != nullptr && isAlive(*result)) {
+        if (Object* body = api.GameObject_GetComponentInChildren(*result, api.Rigidbody, true); isAlive(body)) {
+            api.Rigidbody_Sleep(body); // forgets the push of the game
+            api.Rigidbody_set_velocity(body, g_dropSpeed);
+        }
+    }
+}
+
+void (*g_originalDropPlace)(int, Object*, bool, Vec3*, Quat*, Vec3*, const MethodInfo*) = nullptr;
+void hookedDropPlace(int id, Object* item, bool fake, Vec3* position, Quat* rotation, Vec3* velocity,
+                     const MethodInfo* method) {
+    g_originalDropPlace(id, item, fake, position, rotation, velocity, method);
+    if (g_dropping) {
+        reach::palm(1, *position);
+    }
+}
+
 // Runs in every frame for the melee weapon in use.
 void hookedMeleeUpdate(Object* self, const MethodInfo* method) {
     if (self != g_controller.object || nowMs() - g_controller.seen > kFreshMs) {
@@ -139,6 +181,11 @@ void hookedMeleeUpdate(Object* self, const MethodInfo* method) {
         g_controller.object = self;
         g_controller.spear = has("Spear");
         g_controller.tool = has("Chainsaw") || has("ChainSaw") || has("Shovel") || has("Pickaxe") || has("PickAxe");
+        // The game works the chainsaw with both hands itself.
+        g_controller.second = has("Chainsaw") || has("ChainSaw") || has("Knife") || has("Machete") || has("Baton")
+                                  ? SecondHand::None
+                              : has("Katana") ? SecondHand::Behind
+                                              : SecondHand::Anywhere;
         LOG_INFO("Melee weapon: %s (%s)%s", name.c_str(), kind.c_str(), g_controller.tool ? ", worked by the game" : "");
     }
     g_controller.seen = nowMs();
@@ -153,6 +200,12 @@ bool install() {
                 &g_originalEnableWeapon) &&
            hook("MeleeWeaponController.Update", api.MeleeWeaponController_Update.address(), &hookedMeleeUpdate,
                 &g_originalMeleeUpdate) &&
+           hook("PlayerInventory.TryEquip", api.PlayerInventory_TryEquip.address(), &hookedTryEquip,
+                &g_originalTryEquip) &&
+           hook("PlayerInventory.DropItemInternal", api.PlayerInventory_DropItemInternal.address(), &hookedDropItem,
+                &g_originalDropItem) &&
+           hook("ItemUtils.CalculateDropPositionAndRotation", api.ItemUtils_CalculateDropPositionAndRotation.address(),
+                &hookedDropPlace, &g_originalDropPlace) &&
            hook("weaponInfo.OnTriggerEnter", api.WeaponInfo_OnTriggerEnter.address(), &hookedContact,
                 &g_originalContact) &&
            hook("weaponInfo.PlaySurfaceHitAudio", api.WeaponInfo_PlaySurfaceHitAudio.address(), &hookedSurfaceSound,
@@ -191,6 +244,14 @@ bool spear() {
 
 bool tool() {
     return nowMs() - g_controller.seen < kFreshMs && g_controller.tool;
+}
+
+Object* meleeController() {
+    return nowMs() - g_controller.seen < kFreshMs ? g_controller.object : nullptr;
+}
+
+SecondHand secondHand() {
+    return nowMs() - g_controller.seen < kFreshMs ? g_controller.second : SecondHand::None;
 }
 
 void attackAsked() {
@@ -249,9 +310,47 @@ Load carried() {
     }
     Object* body = api.LocalPlayer_get_CarryBody();
     load.body = isAlive(body) && api.CarryBody_IsCarryingBody(body);
-    Object* item = api.PlayerInventory_get_RightHandItem(inventory);
-    load.item = isWeapon(item) ? nullptr : item;
     return load;
+}
+
+bool holdsNew(double since, const Object* before) {
+    return g_equippedAt >= since && g_equipped.get() != nullptr && g_equipped.get() == rightHandItem() &&
+           kindHeld() != before;
+}
+
+const Object* kindHeld() {
+    Object* item = rightHandItem();
+    return item != nullptr ? api.ItemInstance_get_Data(item) : nullptr;
+}
+
+bool canStore() {
+    Object* item = rightHandItem();
+    Object* data = item != nullptr ? api.ItemInstance_get_Data(item) : nullptr;
+    return data != nullptr && !unity::field<bool>(data, api.itemData_canNotBeStored) &&
+           !unity::field<bool>(data, api.itemData_alwaysDropOnUnequip);
+}
+
+bool canDrop() {
+    Object* item = rightHandItem();
+    Object* data = item != nullptr ? api.ItemInstance_get_Data(item) : nullptr;
+    // The game would lose one without a model for the ground.
+    return data != nullptr && (unity::field<int>(data, api.itemData_type) & api.itemTypes_droppable) != 0 &&
+           isAlive(unity::field<Object*>(data, api.itemData_pickupPrefab));
+}
+
+bool busy() {
+    return api.LocalPlayer_get_IsInMidAction();
+}
+
+void drop(Vec3 speed) {
+    Object* inventory = api.LocalPlayer_get_Inventory();
+    if (!isAlive(inventory)) {
+        return;
+    }
+    g_dropping = true;
+    g_dropSpeed = speed;
+    api.PlayerInventory_DropRightHandItem(inventory, true); // and takes out again what was held before
+    g_dropping = false;
 }
 
 } // namespace sonsvr::hands

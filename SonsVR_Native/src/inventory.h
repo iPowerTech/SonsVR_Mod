@@ -30,7 +30,8 @@ void point(xr::Frame& frame, il2cpp::Object* camera, const Pose& toWorld);
 
 // The quick select bag hangs from the right hand. Its items are taken with the left one, by touching them:
 // the game is given a ray that goes through what the hand is on, or one that meets nothing.
-void reach(const xr::Frame& frame, il2cpp::Object* camera, const Pose& toWorld);
+// `hand` is the bone of the left hand, null when it is not tracked.
+void reach(il2cpp::Object* camera, const Pose* hand);
 bool touching(); // and the game has noticed
 
 } // namespace sonsvr::inventory

@@ -11,6 +11,12 @@ namespace sonsvr::solid {
 // Returns where the hand can be. Once for each hand and frame.
 Pose hold(int side, const Pose& wanted, il2cpp::Object* bone, il2cpp::Object* player);
 
+// The long thin part of what the right hand holds, seen from its bone: from the near end to the far one.
+struct Shaft {
+    Vec3 butt, head;
+};
+bool shaft(Shaft& shaft); // false without one
+
 void letGo(int side); // nothing is held; the next call starts afresh
 
 } // namespace sonsvr::solid

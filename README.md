@@ -20,6 +20,18 @@ run. No game file is replaced, and existing saves keep working.
 - **Grip that takes, holds and drops.** One pull takes, uses or opens. Held, it aims a weapon or
   carries what it took, and letting go drops it.
 - **Punches** with empty hands, by moving the fist.
+- **Two-handed melee.** The left grip near the shaft takes hold of axes, clubs, spears and the katana, and
+  the weapon follows both hands.
+- **Throwing by gesture.** Hold the right grip and look where a stone, grenade, molotov or spear is to land: the
+  game draws its path. Swing the arm and open the grip during the swing to send it along that path. Opening the grip
+  with the arm at rest keeps it in the hand. The trigger throws along the same path without a swing.
+- **Aiming along the barrel**, with two hands on long guns.
+- **Reloading by hand.** B drops the magazine, the belt gives a new one, and the left hand works the slide,
+  pump, bolt, crank or bow string. It can be switched off.
+- **Taking things by touch.** What a hand touches is offered first, and the grip of that hand takes it. Kept closed, the
+  grip holds the thing, and opening it lets it fall from the hand. After a short pull it goes into the backpack.
+- **Fingers that follow the trigger and the grip** when the hand is empty.
+- **Vibration** for shots, blows, contacts and reloading, with adjustable strength.
 
 ### Backpack
 
@@ -35,6 +47,7 @@ run. No game file is replaced, and existing saves keep working.
 - **Left-handed layout** that mirrors everything, names included.
 - **Shoulder gestures** for the notebook, the radio and the GPS.
 - **Controllers page** in the settings, with a picture of the controllers and what each button does.
+- **Cheats page** in the settings: endless ammunition, health, stamina, food, water and rest.
 
 ### View and performance
 
@@ -46,6 +59,7 @@ run. No game file is replaced, and existing saves keep working.
 - **Head tracking with position**, and correct projection on canted displays such as the Quest 3.
 - **Arms that follow the controllers**, and a body that turns when the player really turns.
 - **Snap or smooth turning.**
+- **Comfort**: height calibration, seated play, real crouching and darkened edges while moving.
 - **Menus, HUD and loading screens in the room**, with a laser pointer.
 - **Settings panel in the headset**, and one eye shown on the monitor.
 
@@ -60,7 +74,7 @@ Triggers are T, grips are G, sticks are S, with L or R for the hand. These are t
 | LS | Left stick | Walk |
 | RS | Right stick | Turn; up runs, down crouches |
 | RT | Right trigger | Shoot, throw, punch, use a tool |
-| RG | Right grip | Pull: take, use, open. Held: aim, or carry; let go to drop |
+| RG | Right grip | Short pull: take into the backpack, use, open. Held: aim, or hold what was taken; let go to drop it |
 | LT | Left trigger | Second action: block, aim, place mode |
 | A | A | Jump, skip |
 | B | B | Reload, place; held: dismantle |
@@ -75,6 +89,8 @@ Triggers are T, grips are G, sticks are S, with L or R for the hand. These are t
 | LG+SH | Left grip on the right shoulder | GPS |
 | R3+L3 | Both sticks pressed | Mod settings |
 | | Weapon swung | Melee hit |
+| | RG held to aim by looking, let go while the arm swings | Throw |
+| | LG near the shaft | Second hand on a melee weapon |
 | | Both hands raised fast | Jump |
 
 **In the backpack**, with the hand that has the laser: trigger takes or equips, grip opens an item or puts

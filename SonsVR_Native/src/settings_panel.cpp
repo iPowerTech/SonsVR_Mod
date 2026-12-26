@@ -1,9 +1,12 @@
 #include "settings_panel.h"
 
+#include "clock.h"
 #include "config.h"
 #include "haptics.h"
+#include "height.h"
 #include "log.h"
 #include "picture.h"
+#include "player.h"
 #include "pointer.h"
 
 #include <windows.h>
@@ -27,7 +30,7 @@ constexpr int kBuffers = 3; // the render thread may still be reading the previo
 constexpr COLORREF kBackground = RGB(24, 27, 31), kLine = RGB(58, 64, 72), kText = RGB(232, 234, 237);
 constexpr COLORREF kDim = RGB(150, 158, 168), kAccent = RGB(236, 150, 52), kLit = RGB(44, 49, 56);
 
-enum class Part { None, Track, Minus, Plus, Toggle, Save, Cancel, Tab }; // a tab: its number in `row`
+enum class Part { None, Track, Minus, Plus, Toggle, Measure, Save, Cancel, Tab }; // a tab: its number in `row`
 struct Target {
     Part part = Part::None;
     int row = -1;
@@ -104,7 +107,7 @@ int g_height = 0;
 RECT g_save, g_cancel;
 
 HDC g_dc = nullptr;
-HFONT g_font = nullptr, g_bold = nullptr, g_titleFont = nullptr;
+HFONT g_font = nullptr, g_bold = nullptr, g_titleFont = nullptr, g_largeFont = nullptr;
 uint32_t* g_canvas = nullptr;
 std::vector<uint32_t> g_buffers[kBuffers];
 int g_buffer = 0;
@@ -113,6 +116,13 @@ unsigned g_version = 0;
 bool g_open = false, g_buttonsDown = false, g_wasClick = false, g_dirty = false;
 Target g_hover, g_held;
 Pose g_pose;
+
+// Calibrating the height takes the whole panel.
+height::Calibration g_calibration;
+bool g_measuring = false;
+double g_measuringSince = 0;
+int g_progress = 0; // percent, as painted
+
 bool g_place = false; // put the panel in front of the head in the next frame
 
 void layOut() {
@@ -168,6 +178,7 @@ bool prepare() {
     g_font = font(24, FW_NORMAL);
     g_bold = font(23, FW_BOLD);
     g_titleFont = font(34, FW_SEMIBOLD);
+    g_largeFont = font(46, FW_SEMIBOLD);
     for (auto& buffer : g_buffers) {
         buffer.resize(static_cast<size_t>(kWidth) * static_cast<size_t>(g_height));
     }
@@ -242,6 +253,33 @@ void paintControllers() {
     }
 }
 
+void paintMeasuring() {
+    constexpr int kFigureWidth = 1400, kFigureHeight = 655, kFigureX = (kWidth - kFigureWidth) / 2;
+    constexpr int kFigureTop = kTitle + 120;
+    static std::vector<uint32_t> figure;
+    if (figure.empty()) {
+        figure = loadPicture(L"CALIBRATION", kFigureWidth, kFigureHeight);
+        figure.resize(static_cast<size_t>(kFigureWidth) * kFigureHeight); // black if it is missing
+    }
+    fill({0, kTitle, kWidth, g_height}, RGB(0, 0, 0));
+    GdiFlush();
+    for (int y = 0; y < kFigureHeight; ++y) {
+        std::copy_n(figure.begin() + static_cast<ptrdiff_t>(y) * kFigureWidth, kFigureWidth,
+                    g_canvas + static_cast<ptrdiff_t>(kFigureTop + y) * kWidth + kFigureX);
+    }
+    write(L"Look straight ahead and extend both arms at shoulder height", {0, kTitle + 40, kWidth, kTitle + 100}, DT_CENTER, kText,
+          g_largeFont);
+    const int left = kFigureX + 850, top = kFigureTop + 300;
+    write(L"Hold right", {left, top, kWidth - 40, top + 60}, DT_CENTER, kAccent, g_largeFont);
+    write(L"thumbstick", {left, top + 60, kWidth - 40, top + 120}, DT_CENTER, kAccent, g_largeFont);
+
+    const int below = kFigureTop + kFigureHeight + 40, middle = kWidth / 2;
+    write(g_progress > 0 ? L"Keep it pressed" : L"Sitting or standing, the way you want to play", {0, below, kWidth, below + 60}, DT_CENTER, kAccent, g_largeFont);
+    const RECT bar{middle - 400, below + 84, middle + 400, below + 108};
+    fill(bar, kLine);
+    fill({bar.left, bar.top, bar.left + 8 * g_progress, bar.bottom}, kAccent);
+}
+
 void paintSettings();
 
 void paint() {
@@ -249,19 +287,23 @@ void paint() {
     fill({0, 0, kWidth, 4}, kAccent);
     write(L"SonsVR-Mod by AMP Games", {kMargin, 12, kWidth - kMargin, kTitle - 6}, DT_LEFT, kText, g_titleFont);
     write(L"native, " TEXT(__DATE__), {kMargin, 12, kWidth - kMargin, kTitle - 6}, DT_RIGHT, kDim, g_font);
-    for (int i = 0; i < kTabCount; ++i) {
+    for (int i = 0; i < kTabCount && !g_measuring; ++i) {
         const RECT area = tabArea(i);
         const bool lit = g_hover == Target{Part::Tab, i};
         fill(area, i == g_tab ? kLit : kBackground);
         write(kTabNames[i], area, DT_CENTER, lit || i == g_tab ? kText : kDim, g_bold);
         fill({area.left, area.bottom - 4, area.right, area.bottom}, i == g_tab ? kAccent : lit ? kDim : kLine);
     }
-    if (g_tab == kControllersTab) {
+    if (g_measuring) {
+        paintMeasuring();
+    } else if (g_tab == kControllersTab) {
         paintControllers();
     } else {
         paintSettings();
     }
-    button(L"Save", g_save, g_hover.part == Part::Save, g_bold);
+    if (!g_measuring) {
+        button(L"Save", g_save, g_hover.part == Part::Save, g_bold);
+    }
     button(L"Cancel", g_cancel, g_hover.part == Part::Cancel, g_bold);
     GdiFlush();
 
@@ -305,6 +347,14 @@ void paintSettings() {
             continue;
         }
         wchar_t value[32];
+        if (setting.measured) {
+            swprintf_s(value, setting.read() > 0 ? L"%.2f m" : L"not set", setting.read());
+            write(value, {row.area.left + 180, row.area.top, row.area.left + kMinusX - 12, row.area.bottom}, DT_RIGHT, kDim,
+                  g_font);
+            button(L"Calibrate", part(row, kMinusX, kPlusX + kButton - kMinusX, kButton), lit && g_hover.part == Part::Measure,
+                   g_bold);
+            continue;
+        }
         swprintf_s(value, setting.max - setting.min > 10.0f ? L"%.0f" : L"%.2f", setting.read());
         write(value, {row.area.left + 290, row.area.top, row.area.left + kMinusX - 12, row.area.bottom}, DT_RIGHT, kDim,
               g_font);
@@ -321,11 +371,14 @@ void paintSettings() {
 
 Target targetAt(int x, int y) {
     const POINT at{x, y};
-    if (PtInRect(&g_save, at)) {
-        return {Part::Save, -1};
-    }
     if (PtInRect(&g_cancel, at)) {
         return {Part::Cancel, -1};
+    }
+    if (g_measuring) {
+        return {};
+    }
+    if (PtInRect(&g_save, at)) {
+        return {Part::Save, -1};
     }
     for (int i = 0; i < kTabCount; ++i) {
         const RECT area = tabArea(i);
@@ -342,6 +395,9 @@ Target targetAt(int x, int y) {
             return {Part::Toggle, i};
         }
         const int inside = x - row.area.left;
+        if (row.setting->measured) {
+            return {inside >= kMinusX && inside < kPlusX + kButton ? Part::Measure : Part::None, i};
+        }
         if (inside >= kMinusX && inside < kMinusX + kButton) {
             return {Part::Minus, i};
         }
@@ -370,8 +426,35 @@ void open() {
     LOG_INFO("Settings opened");
 }
 
+void stopMeasuring(const char* why) {
+    g_measuring = false;
+    g_dirty = true;
+    LOG_INFO("Calibration: %s", why);
+}
+
+void measure(const xr::Frame& frame) {
+    constexpr double kPatienceMs = 60000;
+    const bool done = g_calibration.update(frame.hands[1].stickClick, frame.head.position.y - frame.floor, nowMs());
+    const int progress = static_cast<int>(g_calibration.progress() * 20) * 5;
+    if (done) {
+        g_config.headsetHeight = frame.floorKnown ? g_calibration.height() : 0;
+        g_config.eyeHeight = kEyesAboveAnchor;
+        player::centreHead();
+        haptics::both(0.8f, 200);
+        g_place = true;
+        LOG_INFO("Height calibrated, headset %.2f m above the floor", g_calibration.height());
+        stopMeasuring("done");
+    } else if (nowMs() - g_measuringSince > kPatienceMs) {
+        stopMeasuring("given up");
+    } else if (progress != g_progress) {
+        g_progress = progress;
+        g_dirty = true;
+    }
+}
+
 void close(bool save) {
     g_open = false;
+    g_measuring = false;
     g_held = {};
     if (save) {
         saveConfig();
@@ -387,6 +470,20 @@ void close(bool save) {
 void press(const Target& target) {
     if (target.part != Part::None) {
         haptics::pulse(pointer::activeHand(), 0.4f, 20);
+    }
+    if (g_measuring) {
+        if (target.part == Part::Cancel) {
+            stopMeasuring("cancelled");
+        }
+        return;
+    }
+    if (target.part == Part::Measure) {
+        g_calibration = {};
+        g_measuring = true;
+        g_measuringSince = nowMs();
+        g_progress = 0;
+        g_dirty = true;
+        return;
     }
     if (target.part == Part::Save || target.part == Part::Cancel) {
         close(target.part == Part::Save);
@@ -470,6 +567,9 @@ void update(xr::Frame& frame, bool toggleKey) {
     }
     if (g_held.part == Part::Track && pointing) {
         drag(x);
+    }
+    if (g_measuring) {
+        measure(frame);
     }
     if (g_dirty) {
         g_dirty = false;

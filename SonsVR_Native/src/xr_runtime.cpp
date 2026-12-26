@@ -1,6 +1,7 @@
 #include "xr_runtime.h"
 
 #include "clock.h"
+#include "dark_edges.h"
 #include "log.h"
 #include "simulator.h"
 
@@ -42,6 +43,7 @@ XrSystemId g_system = XR_NULL_SYSTEM_ID;
 XrSession g_session = XR_NULL_HANDLE;
 XrSpace g_localSpace = XR_NULL_HANDLE;
 XrSpace g_headSpace = XR_NULL_HANDLE;
+XrSpace g_floorSpace = XR_NULL_HANDLE; // its origin lies on the floor; null when the runtime has none
 XrViewConfigurationView g_viewConfig[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
 
 struct Eye {
@@ -538,6 +540,11 @@ bool createSession() {
     if (!check(xrCreateReferenceSpace(g_session, &space, &g_headSpace), "xrCreateReferenceSpace(VIEW)")) {
         return false;
     }
+    space.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
+    if (!check(xrCreateReferenceSpace(g_session, &space, &g_floorSpace), "xrCreateReferenceSpace(STAGE)")) {
+        g_floorSpace = XR_NULL_HANDLE;
+        LOG_WARN("The height of the floor is not known");
+    }
     if (!createSwapchain(g_eyes[0], g_width, g_height) || !createSwapchain(g_eyes[1], g_width, g_height)) {
         return false;
     }
@@ -591,7 +598,7 @@ void drawCursor(ID3D11Resource* target, const Panel& panel) {
     }
 }
 
-bool copyEye(Eye& eye, const Panel* panel = nullptr) {
+bool copyEye(Eye& eye, const Panel* panel = nullptr, const EyeView* view = nullptr, float darkness = 0) {
     uint32_t index = 0;
     const XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (!check(xrAcquireSwapchainImage(eye.swapchain, &acquire, &index), "xrAcquireSwapchainImage")) {
@@ -605,6 +612,9 @@ bool copyEye(Eye& eye, const Panel* panel = nullptr) {
                                          nullptr);
         if (panel != nullptr && panel->cursorX >= 0) {
             drawCursor(eye.images[index].texture, *panel);
+        }
+        if (view != nullptr) {
+            dark_edges::draw(g_context.Get(), eye.images[index].texture, *view, darkness);
         }
     }
     const XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
@@ -722,6 +732,7 @@ void saveTexture(const SavedTexture& saved) {
     }
     source->GetDevice(&device);
     device->GetImmediateContext(&context);
+    dark_edges::draw(context.Get(), source.Get(), saved.eye, saved.darkness);
     D3D11_TEXTURE2D_DESC description;
     source->GetDesc(&description);
     description.Usage = D3D11_USAGE_STAGING;
@@ -784,7 +795,7 @@ void endFrame(const Frame& frame) {
 
     bool haveImages = frame.shouldRender && frame.rendered;
     for (int i = 0; i < 2 && haveImages; ++i) {
-        haveImages = copyEye(g_eyes[i]);
+        haveImages = copyEye(g_eyes[i], nullptr, &frame.eyes[i], frame.darkness);
         memcpy(&views[i].pose, frame.rawEyes[i], sizeof(XrPosef));
         memcpy(&views[i].fov, frame.rawEyes[i] + kPoseFloats, sizeof(XrFovf));
         views[i].subImage.swapchain = g_eyes[i].swapchain;
@@ -1013,6 +1024,11 @@ Frame* waitFrame(float fovWidth, float fovHeight) {
         memcpy(frame.rawEyes[i] + kPoseFloats, &fov, sizeof(XrFovf));
         frame.eyes[i].tangents = {std::tan(fov.angleLeft), std::tan(fov.angleRight), std::tan(fov.angleDown),
                                   std::tan(fov.angleUp)};
+    }
+    Pose floor;
+    if (g_floorSpace != XR_NULL_HANDLE && xr::locate(g_floorSpace, state.predictedDisplayTime, floor)) {
+        frame.floorKnown = true;
+        frame.floor = floor.position.y;
     }
     syncActions();
     locateHands(frame, state.predictedDisplayTime);

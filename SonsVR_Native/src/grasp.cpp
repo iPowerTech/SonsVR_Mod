@@ -18,9 +18,14 @@ using unity::isAlive;
 
 constexpr double kCloseMs = 120;
 constexpr int kFingers = 5, kJoints = 3;
-constexpr const char* kNames[kFingers] = {"LeftHandThumb", "LeftHandIndex", "LeftHandMiddle", "LeftHandRing",
-                                          "LeftHandPinky"};
-// The joints of an open hand, each seen from the one before. They bend about z.
+constexpr int kIndex = 1, kMiddle = 2;
+constexpr const char* kSides[2] = {"LeftHand", "RightHand"};
+constexpr const char* kNames[kFingers] = {"Thumb", "Index", "Middle", "Ring", "Pinky"};
+// An empty hand: at rest, and what the trigger and the grip add. The thumb goes with whichever is pressed more.
+constexpr float kRest[kFingers][kJoints] = {{0, 5, 5}, {8, 12, 8}, {12, 15, 10}, {14, 17, 10}, {14, 17, 10}};
+constexpr float kFist[kFingers][kJoints] = {{12, 25, 30}, {55, 75, 45}, {55, 75, 45}, {55, 75, 45}, {50, 75, 45}};
+constexpr float kFollowMs = 40; // the fingers of the player are not seen, only the buttons, which come in steps
+// The joints of an open hand, each seen from the one before. They bend about z, on the right hand too.
 constexpr Quat kOpen[kFingers][kJoints] = {
     {{-0.401f, -0.591f, 0.095f, 0.693f}, {0.003f, -0.007f, -0.228f, 0.974f}, {0.002f, -0.007f, -0.239f, 0.971f}},
     {{-0.042f, -0.103f, -0.047f, 0.993f}, {0.006f, 0.002f, -0.155f, 0.988f}, {0.022f, -0.028f, -0.238f, 0.971f}},
@@ -38,6 +43,9 @@ struct Bone {
     Quat local() const {
         Object* parent = api.Transform_get_parent(transform.get());
         return conjugate(api.Transform_get_rotation(parent)) * api.Transform_get_rotation(transform.get());
+    }
+    Quat toward(Quat to, float share) const {
+        return moved ? blend(bent, to, share) : to;
     }
     void bend(Quat to, float weight) {
         if (!isAlive(transform.get())) {
@@ -59,21 +67,30 @@ struct Bone {
     }
 };
 
-Ref g_hand;
-// The joints, and the bones that keep the knuckles full: they turn back half of what the joint bends.
-Bone g_joints[kFingers][kJoints], g_knuckles[kFingers][kJoints];
-Grip g_grip{};
-float g_weight = 0;
-double g_last = 0;
+struct Fingers {
+    Ref hand;
+    // The joints, and the bones that keep the knuckles full: they turn back half of what the joint bends.
+    Bone joints[kFingers][kJoints], knuckles[kFingers][kJoints];
+    Ref tips[kFingers];
+    float bends[kFingers][kJoints] = {}; // degrees more than in an open hand
+    float weight = 0;
+    double last = 0;
+    bool empty = false;
+    float trigger = 0, squeeze = 0;
 
-void find(Object* hand) {
-    g_hand.set(hand);
-    auto* all = api.GameObject_GetComponentsInChildren(api.Component_get_gameObject(hand), api.Transform, true);
+    void find(int side, Object* bone);
+};
+Fingers g_fingers[2];
+
+void Fingers::find(int side, Object* bone) {
+    hand.set(bone);
+    auto* all = api.GameObject_GetComponentsInChildren(api.Component_get_gameObject(bone), api.Transform, true);
     for (int f = 0; f < kFingers; ++f) {
+        tips[f].set(nullptr);
         for (int j = 0; j < kJoints; ++j) {
-            for (Bone* bone : {&g_joints[f][j], &g_knuckles[f][j]}) {
-                bone->transform.set(nullptr);
-                bone->moved = false;
+            for (Bone* part : {&joints[f][j], &knuckles[f][j]}) {
+                part->transform.set(nullptr);
+                part->moved = false;
             }
         }
     }
@@ -82,17 +99,21 @@ void find(Object* hand) {
         Object* transform = il2cpp::arrayItem(all, i);
         const std::string name = il2cpp::toUtf8(api.Object_get_name(transform));
         for (int f = 0; f < kFingers; ++f) {
+            const std::string finger = std::string(kSides[side]) + kNames[f];
+            if (name == finger + std::to_string(kJoints + 1)) {
+                tips[f].set(transform);
+            }
             for (int j = 0; j < kJoints; ++j) {
-                if (name == kNames[f] + std::to_string(j + 1)) {
-                    g_joints[f][j].transform.set(transform);
+                if (name == finger + std::to_string(j + 1)) {
+                    joints[f][j].transform.set(transform);
                     ++found;
-                } else if (f > 0 && name == std::string(kNames[f]) + "Helper" + std::to_string(j + 4)) {
-                    g_knuckles[f][j].transform.set(transform);
+                } else if (f > 0 && name == finger + "Helper" + std::to_string(j + 4)) {
+                    knuckles[f][j].transform.set(transform);
                 }
             }
         }
     }
-    LOG_INFO("Fingers of the left hand: %d joints", found);
+    LOG_INFO("Fingers of the %s hand: %d joints", side == 0 ? "left" : "right", found);
 }
 
 float bendOf(Quat joint) { // degrees about z
@@ -101,31 +122,92 @@ float bendOf(Quat joint) { // degrees about z
 
 } // namespace
 
-void close(Object* hand, const Grip* grip) {
-    const float step = static_cast<float>(std::min(nowMs() - g_last, 100.0) / kCloseMs);
-    g_last = nowMs();
-    if (grip != nullptr) {
-        g_grip = *grip;
+void controls(int side, bool empty, float trigger, float squeeze) {
+    Fingers& now = g_fingers[side];
+    now.empty = empty;
+    now.trigger = trigger;
+    now.squeeze = squeeze;
+}
+
+bool around(int side, Object* hand, Vec3& middle) {
+    constexpr float kWidest = 0.04f; // metres, half
+    Fingers& now = g_fingers[side];
+    if (now.hand.get() != hand) {
+        now.find(side, hand);
     }
-    const float before = g_weight;
-    g_weight = std::clamp(g_weight + (grip != nullptr ? step : -step), 0.0f, 1.0f);
-    if (!isAlive(hand) || (before <= 0 && g_weight <= 0)) {
+    Vec3 sum;
+    for (const int f : {kIndex, kMiddle}) {
+        Object* joints[3] = {now.joints[f][1].transform.get(), now.joints[f][2].transform.get(), now.tips[f].get()};
+        Vec3 at[3];
+        for (int i = 0; i < 3; ++i) {
+            if (!isAlive(joints[i])) {
+                return false;
+            }
+            at[i] = api.Transform_get_position(joints[i]);
+        }
+        // The middle of the circle through the three.
+        const Vec3 u = at[1] - at[0], v = at[2] - at[0], w = cross(u, v);
+        const float area = dot(w, w);
+        if (area < 1e-12f) {
+            return false;
+        }
+        const Vec3 way = (cross(w, u) * dot(v, v) + cross(v, w) * dot(u, u)) * (0.5f / area);
+        if (length(way) > kWidest) {
+            return false;
+        }
+        sum = sum + at[0] + way;
+    }
+    const Pose bone{api.Transform_get_position(hand), api.Transform_get_rotation(hand)};
+    middle = (inverse(bone) * Pose{sum * 0.5f, {}}).position;
+    return true;
+}
+
+void close(int side, Object* hand, const Grip* grip, bool free, Object* like) {
+    Fingers &now = g_fingers[side], &other = g_fingers[1 - side];
+    const float ms = static_cast<float>(std::min(nowMs() - now.last, 100.0));
+    now.last = nowMs();
+    like = isAlive(like) ? like : nullptr;
+    const bool follows = grip == nullptr && like == nullptr && free && now.empty;
+    const float before = now.weight;
+    const float step = static_cast<float>(ms / kCloseMs);
+    now.weight = std::clamp(before + (grip != nullptr || like != nullptr || follows ? step : -step), 0.0f, 1.0f);
+    if (!isAlive(hand) || (before <= 0 && now.weight <= 0)) {
         return;
     }
-    if (g_hand.get() != hand) {
-        find(hand);
+    if (now.hand.get() != hand) {
+        now.find(side, hand);
     }
+    if (like != nullptr && other.hand.get() != like) {
+        other.find(1 - side, like);
+    }
+    const float share = before <= 0 ? 1.0f : 1.0f - std::exp(-ms / kFollowMs);
+    const float pressed[kFingers] = {std::max(now.trigger, now.squeeze), now.trigger, now.squeeze, now.squeeze, now.squeeze};
     for (int f = 0; f < kFingers; ++f) {
-        const float* bends = f == 0 ? g_grip.thumb : f == 1 ? g_grip.index : g_grip.others;
+        const float* held = grip == nullptr ? nullptr : f == 0 ? grip->thumb : f == 1 ? grip->index : grip->others;
         for (int j = 0; j < kJoints; ++j) {
-            if (g_weight <= 0) {
-                g_joints[f][j].giveBack();
-                g_knuckles[f][j].giveBack();
+            Bone &joint = now.joints[f][j], &knuckle = now.knuckles[f][j];
+            if (now.weight <= 0) {
+                joint.giveBack();
+                knuckle.giveBack();
                 continue;
             }
-            const Quat joint = kOpen[f][j] * fromEuler(0, 0, -bends[j]);
-            g_joints[f][j].bend(joint, g_weight);
-            g_knuckles[f][j].bend(fromEuler(0, 0, -0.5f * bendOf(joint)), g_weight);
+            float& bends = now.bends[f][j];
+            if (like != nullptr && isAlive(other.joints[f][j].transform.get())) {
+                const Quat same = joint.toward(other.joints[f][j].local(), share);
+                bends = -bendOf(conjugate(kOpen[f][j]) * same); // where they set out from once let go
+                joint.bend(same, now.weight);
+                if (isAlive(other.knuckles[f][j].transform.get())) {
+                    knuckle.bend(knuckle.toward(other.knuckles[f][j].local(), share), now.weight);
+                }
+                continue;
+            }
+            if (held != nullptr || follows) {
+                const float wanted = held != nullptr ? held[j] : kRest[f][j] + (kFist[f][j] - kRest[f][j]) * pressed[f];
+                bends += (wanted - bends) * share;
+            }
+            const Quat to = kOpen[f][j] * fromEuler(0, 0, -bends);
+            joint.bend(to, now.weight);
+            knuckle.bend(fromEuler(0, 0, -0.5f * bendOf(to)), now.weight);
         }
     }
 }

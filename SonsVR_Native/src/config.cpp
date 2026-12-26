@@ -66,6 +66,10 @@ const Setting kSettings[] = {
     SHOWN_TOGGLE("DesktopMirror", desktopMirror, 0, "Performance", "Desktop shows an eye"),
     SHOWN_TOGGLE("CameraEffectsOff", cameraEffectsOff, 0, "Performance", "Camera effects off"),
     SHOWN_TOGGLE("ScreenSpaceOff", screenSpaceOff, 0, "Performance", "Screen space effects off"),
+    {L"HeadsetHeight", &c.headsetHeight, nullptr, 0.0f, 2.4f, 0, L"Comfort", L"Headset height", false, true},
+    SHOWN_TOGGLE("PhysicalCrouch", physicalCrouch, 0, "Comfort", "Crouch by crouching yourself"),
+    SHOWN_TOGGLE("PlaySeated", seated, 0, "Comfort", "Play seated"),
+    SHOWN("DarkEdges", darkEdges, 0.0f, 1.0f, 0, "Comfort", "Dark edges, 0 is off"),
 
     SHOWN_TOGGLE("Arms", arms, 1, "Arms", "Follow the controllers"),
     SHOWN("ArmStrength", armStrength, 0.0f, 1.0f, 1, "Arms", "Strength"),

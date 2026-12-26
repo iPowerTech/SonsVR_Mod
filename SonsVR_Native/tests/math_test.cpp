@@ -2,6 +2,7 @@
 // everything either eye can see, on parallel and on canted headsets.
 
 #include "haptics.h"
+#include "height.h"
 #include "xr_math.h"
 
 #include <cstdio>
@@ -153,6 +154,21 @@ int main() {
     expect(mixer.next(1060).send, "the same again is felt again");
     mixer.next(1200);
     expect(!mixer.next(1210).send, "silence afterwards");
+
+    height::Calibration calibration;
+    expect(!calibration.update(false, 0.75f, 1000) && calibration.progress() == 0, "nothing pressed");
+    expect(!calibration.update(true, 0.75f, 1100), "just pressed");
+    expect(!calibration.update(true, 0.77f, 2500), "not long enough");
+    expect(calibration.update(true, 0.76f, 2600) && isNear(calibration.height(), 0.76f), "height of the headset");
+    calibration.update(true, 1.70f, 5000);
+    calibration.update(false, 1.70f, 5900);
+    expect(!calibration.update(true, 1.70f, 6600), "let go in between, starts again");
+    expect(!calibration.update(true, 1.60f, 8000), "moved, starts again");
+    expect(calibration.update(true, 1.60f, 9600) && isNear(calibration.height(), 1.60f), "still after all");
+    expect(isNear(rollOf(fromYaw(70)), 70, 0.01f) && isNear(rollOf(fromYaw(-120) * fromEuler(25, 0, 0)), -120, 0.01f),
+           "a bent wrist has the same roll");
+    height::Crouch crouch;
+    expect(!crouch.update(0.78f) && crouch.update(0.74f) && crouch.update(0.79f) && !crouch.update(0.82f), "crouching");
 
     if (g_failures == 0) {
         puts("ALL PASSED");

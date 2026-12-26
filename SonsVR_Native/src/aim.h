@@ -1,7 +1,7 @@
 #pragma once
 
 // Where shots and throws go. The game sends them from the middle of the view. Here a gun shoots along its own
-// barrel, wherever the hand points it, and what is thrown leaves the hand in the direction the controller points.
+// barrel, wherever the hand points it, and what is thrown follows the look of the player, see throwing.h.
 
 #include "unity.h"
 
@@ -27,6 +27,9 @@ bool heldBy(const Pose& hand, Pose& barrel);
 
 // The right hand once the arms have been placed. Every frame; without it the game aims the way it always did.
 void placed(const Hand& hand);
+
+// The controller of the grenade, molotov, stone, flare or bomb in the hand, null without one.
+il2cpp::Object* thrownItem();
 
 // Whether the trigger is pulled, for the weapon in the hand.
 void trigger(bool pulled);

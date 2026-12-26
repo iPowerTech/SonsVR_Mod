@@ -18,6 +18,7 @@ bool installHooks();
 
 void bind(il2cpp::Object* camera, View view); // the game looks through another camera now
 void recentre();
+void centreHead(); // where the head is now becomes the place of the head of the character
 
 struct Situation {
     View view = View::Other;
@@ -31,6 +32,8 @@ struct Situation {
 // Moves everything for this frame and returns where the head is in the world. May add the pointer that
 // aims at the inventory to the frame.
 Pose place(xr::Frame& frame, il2cpp::Object* camera, const Situation& now);
+
+bool crouching(); // the player has crouched, not just the character
 
 // Gives the character back to the game: stereo is off or the headset is gone.
 void letGo();

@@ -3,13 +3,18 @@
 #include "aim.h"
 #include "clock.h"
 #include "config.h"
+#include "grasp.h"
 #include "hands.h"
 #include "haptics.h"
 #include "input.h"
 #include "inventory.h"
 #include "log.h"
+#include "player.h"
 #include "pointer.h"
+#include "reach.h"
 #include "reload.h"
+#include "throwing.h"
+#include "two_hands.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,6 +39,8 @@ constexpr double kPullMs = 650;         // what the game wants held for "use" an
 constexpr double kAimAfterMs = 250;     // a grip that took something with a weapon in hand aims from then on
 constexpr double kCarryMs = 500;        // a grip held for this long lets go of what it took when it opens
 constexpr double kPickupMs = 1500;      // for the character to pick something up
+constexpr double kKeepMs = 400;         // a grip that opens this soon after the thing came to the hand was a pull
+constexpr double kLowerMs = 120;        // for the game to stop aiming, or the path of a throw would stay on screen
 constexpr double kDropRetryMs = 700;
 constexpr int kDropTries = 3;
 constexpr double kEarlyGripMs = 250;    // a hand may close a little before it is on the item
@@ -79,8 +86,10 @@ struct StickPress {
     }
 };
 
-// The grip of the main hand. A pull takes, uses or opens what is in front of the player, whatever length of
-// press the game wants for it. Held, it aims a weapon, or carries what it took until it is let go.
+// The grip of the main hand, or of the other one for what it touches. A pull takes, uses or opens what is in front of
+// the player, whatever length of press the game wants for it. Held, it aims a weapon, or carries what it took until it
+// is let go: then that falls to the ground. A pull that ends when the thing has just come to the hand takes it for keeps,
+// into the backpack where that is possible.
 struct Grab {
     enum class Way { None, Game, Pull, Aim };
     Way way = Way::None;
@@ -88,14 +97,34 @@ struct Grab {
     double since = 0, released = 0, dropped = 0;
     double aimAfter = kAimAfterMs;
     int tries = 0;
+    int hand = 1;
     hands::Load before, load;
+    bool picked = false;  // an item of the right hand, which this grip took
+    bool seeking = false; // it may still come to the hand
+    double pickedAt = 0, from = 0; // `from`: since when things were taken with this grip
+    const il2cpp::Object* kind = nullptr; // what was in the hand then
+    int carrier = 1;                      // the grip that took it: the other one may take more meanwhile
+    bool carrying = false;                // that grip is closed
+    double opened = 0;                    // when it opened, and how fast the hand with the item was
+    Vec3 speed;
 
-    void press() {
+    void press(int with) {
         const double now = nowMs();
+        const bool still = picked && hands::holdsNew(from, kind); // closed again before it could fall
+        const Grab last = *this;
         const hands::Offer offer = hands::offered();
         *this = {};
         since = now;
-        weapon = hands::weapon() && !hands::inVehicle();
+        picked = still;
+        pickedAt = still ? last.pickedAt : now;
+        carrier = still ? last.carrier : with;
+        carrying = still ? last.carrying : true;
+        opened = last.opened;
+        speed = last.speed;
+        from = still ? last.from : now;
+        kind = still ? last.kind : hands::kindHeld();
+        hand = with;
+        weapon = hand == mainHand() && hands::weapon() && !hands::inVehicle();
         before = hands::carried();
         if (offer.own || (offer.tap && offer.hold)) {
             way = Way::Game; // the game tells short from long itself
@@ -110,16 +139,18 @@ struct Grab {
             way = weapon ? Way::Aim : Way::Game;
         }
         if (offer.tap || offer.hold) {
-            haptics::pulse(mainHand(), 0.3f, 20);
+            haptics::pulse(hand, 0.3f, 20);
         }
         watching = offer.tap || offer.hold; // logs are taken with the long press
+        seeking = still || (watching && before.amount == 0 && !before.body);
         LOG_INFO("Grip: %s%s%s offered, %s", offer.tap ? "tap " : "", offer.hold ? "hold " : "", offer.own ? "own " : "",
                  weapon ? "weapon in hand" : "no weapon");
     }
 
-    // Returns whether to aim.
-    bool update(bool held) {
+    // With both grips, the left one first. Returns whether to aim.
+    bool update(const bool (&grips)[2]) {
         const double now = nowMs();
+        const bool held = grips[hand];
         if (held) {
             input::hold(input::kSouth, way == Way::Game);
         } else if (way != Way::None) {
@@ -133,7 +164,7 @@ struct Grab {
             if (current.moreThan(before)) {
                 took = true;
                 load = current;
-                haptics::pulse(mainHand(), 0.4f, 25);
+                haptics::pulse(hand, 0.4f, 25);
                 LOG_INFO("Grip took something");
             } else if (!held && now - released > kPickupMs) {
                 watching = false;
@@ -150,7 +181,49 @@ struct Grab {
                 LOG_INFO("Grip opened, dropping it");
             }
         }
+        carryItem(grips[carrier], now);
+        if (picked) {
+            return carrying && carrier == mainHand() && now - pickedAt > kAimAfterMs && hands::weapon();
+        }
         return held && weapon && (way == Way::Aim || (way == Way::Pull && !took && now - since > aimAfter));
+    }
+
+    void carryItem(bool held, double now) {
+        if (carrying && !held) {
+            opened = now;
+            speed = reach::speed(1);
+        }
+        carrying = held;
+        if (took || (picked && !hands::holdsNew(from, kind))) {
+            picked = seeking = false; // carried like a log, or thrown, used up or put away
+        }
+        if (seeking && !picked) {
+            seeking = held || now - opened < kPickupMs;
+            picked = seeking && hands::holdsNew(from, kind);
+            if (picked) {
+                pickedAt = now;
+                haptics::pulse(1, 0.4f, 25);
+                LOG_INFO("Grip took an item");
+            }
+        }
+        if (!picked || held) {
+            return;
+        }
+        if (throwing::threw(opened)) {
+            picked = seeking = false;
+        } else if (now - opened > kLowerMs && now - dropped > kDropRetryMs && !two_hands::holding() && !hands::busy()) {
+            dropped = now;
+            const bool pulled = opened - pickedAt < kKeepMs, stored = hands::canStore();
+            if (tries++ >= kDropTries || (pulled && !stored)) {
+                picked = seeking = false; // the game wants it to stay, or the player to carry it
+            } else if (!pulled && stored && hands::canDrop()) {
+                LOG_INFO("Grip opened, dropping the item");
+                hands::drop(speed);
+            } else {
+                LOG_INFO("Grip opened, putting the item away");
+                input::tap(input::kEast); // the game drops what cannot be stored
+            }
+        }
     }
 };
 
@@ -158,6 +231,8 @@ struct Grab {
 struct Sides {
     const xr::Hand &main, &off;
     float side; // 1 when the main hand is the right one
+    const xr::Hand& right() const { return side > 0 ? main : off; }
+    const xr::Hand& left() const { return side > 0 ? off : main; }
 };
 Sides sidesOf(const xr::Frame& frame) {
     const int main = mainHand();
@@ -218,6 +293,7 @@ struct State {
     bool buildArmed = true;
     bool running = false;
     float jumpPause = 0, swingPause = 0;
+    bool ducking = false;
     bool swinging = false, striking = false;
     bool wasBack = false, leaving = false;
     StickPress mainStick{input::kLeft}, offStick{input::kRight, true};
@@ -264,19 +340,29 @@ void grips(const xr::Frame& frame, const Sides& sides, Mode mode) {
         const bool now = s.grip[i].update(hand.squeeze, 0.6f);
         pressed[i] = now && !s.wasGrip[i];
         if (pressed[i]) {
+            // What the hand touches comes first, or the belt would get in the way of things on the ground.
+            const int side = i == 0 ? mainHand() : 1 - mainHand();
+            const hands::Offer offer = hands::offered();
+            const bool touches = hand.valid && mode == Mode::Play && reach::touching(side) && (offer.tap || offer.hold);
             // The left hand of the body, for left-handed players too. A gun at the shoulder comes before what hangs there.
-            s.gripShoulder[i] = hand.valid && &hand == &frame.hands[0] && mode == Mode::Play && reload::grab(frame);
-            if (hand.valid && mode != Mode::Backpack && mode != Mode::Bag && !s.gripShoulder[i]) {
+            s.gripShoulder[i] = hand.valid && !touches && &hand == &frame.hands[0] && mode == Mode::Play &&
+                                (reload::grab(frame) || two_hands::grab());
+            if (touches && i == 1) {
+                s.grab.press(side);
+            }
+            if (hand.valid && mode != Mode::Backpack && mode != Mode::Bag && !s.gripShoulder[i] && !touches) {
                 s.gripShoulder[i] = reachShoulder(frame, sides, i == 0);
                 if (s.gripShoulder[i]) {
-                    haptics::pulse(i == 0 ? mainHand() : 1 - mainHand(), 0.3f, 20);
+                    haptics::pulse(side, 0.3f, 20);
                 }
             }
         }
         s.wasGrip[i] = now;
         plain[i] = now && !s.gripShoulder[i];
     }
-    reload::update(frame, mode == Mode::Play && s.wasGrip[mainHand() == 0 ? 0 : 1]);
+    const bool leftHeld = mode == Mode::Play && s.wasGrip[mainHand() == 0 ? 0 : 1];
+    reload::update(frame, leftHeld);
+    two_hands::update(leftHeld);
     if (mode != Mode::Play) {
         // Nothing to aim at and nothing to carry: a grip confirms.
         s.grab = {};
@@ -306,9 +392,10 @@ void grips(const xr::Frame& frame, const Sides& sides, Mode mode) {
     }
     s.bagTaken = false;
     if (pressed[0] && plain[0]) {
-        s.grab.press();
+        s.grab.press(mainHand());
     }
-    s.aiming = s.grab.update(plain[0]);
+    const int left = mainHand() == 0 ? 0 : 1;
+    s.aiming = s.grab.update({plain[left], plain[1 - left]});
 }
 
 void sticks(const xr::Frame& frame, const Sides& sides) {
@@ -329,7 +416,10 @@ void sticks(const xr::Frame& frame, const Sides& sides) {
         s.running = false;
     }
     input::hold(input::kLeftStick, push || s.running);
-    input::hold(input::kRightStick, s.crouch.update(-look.y, g_config.runCrouchThreshold));
+    // Letting the stick go would make a character stand up that crouches because the player does.
+    const bool duck = s.crouch.update(-look.y, g_config.runCrouchThreshold);
+    s.ducking = duck && (s.ducking || !player::crouching());
+    input::hold(input::kRightStick, s.ducking);
 
     // One step for each push, so that a piece can be lined up a face at a time.
     if (!stickIsBuilding(frame) || std::abs(look.x) < 0.35f) {
@@ -346,6 +436,9 @@ void gestures(const Sides& sides, float dt) {
     s.jumpPause = std::max(0.0f, s.jumpPause - dt);
     s.swingPause = std::max(0.0f, s.swingPause - dt);
     const xr::Hand &main = sides.main, &off = sides.off;
+    if (player::crouching()) {
+        s.jumpPause = kJumpPause; // getting up raises both hands too
+    }
     if (main.valid && off.valid && s.jumpPause <= 0 && main.velocity.y > kJumpSpeed && off.velocity.y > kJumpSpeed) {
         s.jumpPause = kJumpPause;
         input::tap(input::kNorth);
@@ -357,7 +450,11 @@ void gestures(const Sides& sides, float dt) {
     float speed = 0;
     if (arm.valid) {
         const Vec3 tip = blade ? cross(arm.turning, rotate(arm.grip.rotation, kBladeTip)) : Vec3{};
-        speed = length(arm.velocity + tip);
+        speed = blade && two_hands::holding() ? length(two_hands::headVelocity(sides.right(), sides.left()))
+                                              : length(arm.velocity + tip);
+    }
+    if (throwing::aiming()) {
+        s.swingPause = kSwingPause; // the arm is throwing, not striking
     }
     if (!s.swinging && speed > (blade ? kBladeSpeed : kSwingSpeed) && s.swingPause <= 0) {
         s.swinging = true;
@@ -408,6 +505,12 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     } else {
         s.beam = {};
     }
+    const hands::Load load = hands::carried();
+    const bool bare = (mode == Mode::Play || mode == Mode::Bag) && load.amount == 0 && !load.body && !hands::inVehicle();
+    for (int i = 0; i < 2; ++i) {
+        const xr::Hand& hand = frame.hands[i];
+        grasp::controls(i, bare && hand.valid && hands::itemIn(i) == nullptr, hand.trigger, hand.squeeze);
+    }
     sticks(frame, sides);
     grips(frame, sides, mode);
     gestures(sides, dt);
@@ -415,7 +518,7 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     // With the other grip it is the third action of what is held, such as the zoom of the GPS. Decided when it
     // is pressed. In the backpack the button also switches between clothes and items.
     if (main.secondary && !s.wasReload) {
-        s.reloadWithGrip = !backpack && off.squeeze > 0.5f && !reload::handBusy();
+        s.reloadWithGrip = !backpack && off.squeeze > 0.5f && !reload::handBusy() && !two_hands::holding();
         if (mode == Mode::Play && !s.reloadWithGrip) {
             reload::button();
         }
@@ -450,11 +553,16 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     if (mode == Mode::Play && reload::blocksTrigger()) {
         wanted = reload::draws(); // the game shoots a bow when the button is let go
     }
+    const bool canThrow = mode == Mode::Play && !hands::inVehicle();
+    bool attack = false;
+    if (throwing::update(frame.hands[1], frame.head.rotation, canThrow, second > 0, s.aiming, pulled, attack)) {
+        wanted = attack;
+    }
     if (wanted && mode != Mode::Backpack) {
         hands::attackAsked();
     }
     aim::trigger(wanted && mode == Mode::Play);
-    const float attack = wanted ? 1.0f : 0.0f;
+    const float first = wanted ? 1.0f : 0.0f;
     if (mode == Mode::Notebook) {
         input::triggers(0, 0);
     } else if (mode == Mode::Bag) {
@@ -462,7 +570,7 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     } else if (mode == Mode::Backpack) {
         input::triggers(s.beam.acts(BeamHand::Trigger) ? 1.0f : 0.0f, s.beam.acts(BeamHand::Grip) ? 1.0f : 0.0f);
     } else {
-        input::triggers(second, attack);
+        input::triggers(second, first);
     }
     input::flush();
 }
@@ -494,7 +602,8 @@ void menuButtons(const xr::Frame& frame, bool active) {
 }
 
 bool stickIsBuilding(const xr::Frame& frame) {
-    return g_config.buildRotateWithGrip && sidesOf(frame).off.squeeze > 0.5f;
+    // The grip of a hand that holds a weapon has nothing to do with building, and the player goes on turning.
+    return g_config.buildRotateWithGrip && sidesOf(frame).off.squeeze > 0.5f && !reload::inHand() && !two_hands::holding();
 }
 
 bool bagInHand() {

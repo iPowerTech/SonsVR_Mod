@@ -184,6 +184,7 @@ inline float yawOf(Quat q) { // degrees
 inline Quat fromYaw(float degrees) {
     return {0, std::sin(degrees * 0.5f * kDegrees), 0, std::cos(degrees * 0.5f * kDegrees)};
 }
+inline float rollOf(Quat q) { return 2.0f * std::atan2(q.y, q.w) / kDegrees; } // about y, the way bones point
 inline float wrapDegrees(float a) { return a - 360.0f * std::floor((a + 180.0f) / 360.0f); } // -180 to 180
 
 // The order of Quaternion.Euler: roll first, then pitch, then yaw.

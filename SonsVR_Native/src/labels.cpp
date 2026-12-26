@@ -1,10 +1,12 @@
 #include "labels.h"
 
+#include "clock.h"
 #include "gameplay.h"
 #include "hands.h"
 #include "hook.h"
 #include "log.h"
 #include "pointer.h"
+#include "reach.h"
 #include "unity.h"
 
 #include <set>
@@ -97,6 +99,12 @@ const char* beamLabel(const std::string& control) {
     return nullptr;
 }
 
+// The hand that takes what the game offers: the main one, or the other one when that touches it.
+int takingHand() {
+    const int main = gameplay::mainHand();
+    return gameplay::playing() && reach::touching(1 - main) ? 1 - main : main;
+}
+
 // Some controls have a picture of their own. The standard one is an empty key with text.
 Object* hookedGetIcon(Object* self, String* path, bool* isDefault, const MethodInfo* method) {
     Object* icon = g_originalGetIcon(self, path, isDefault, method);
@@ -119,6 +127,9 @@ Object* hookedGet(Object* self, int device, String* action, String** name, bool*
         std::string shown = label == nullptr ? "" : gameplay::mainHand() == 1 ? label : mirrored(label);
         if (label != nullptr && gameplay::bagInHand() && id.find("InteractWithItem") != std::string::npos) {
             shown = id.find("Alternate") == std::string::npos ? "LG" : "LT"; // the free hand, whichever is the main one
+        }
+        if ((g_control == "buttonSouth" || g_control == "e") && takingHand() != gameplay::mainHand()) {
+            shown = takingHand() == 1 ? "RG" : "LG";
         }
         if (const char* beam = gameplay::inBackpack() ? beamLabel(g_control) : nullptr) {
             shown = beam;
@@ -144,7 +155,7 @@ bool install() {
 
 void update() {
     static int shownFor = -1; // hand
-    const int now = gameplay::inBackpack() ? pointer::activeHand() : gameplay::mainHand();
+    const int now = gameplay::inBackpack() ? pointer::activeHand() : takingHand();
     if (now == shownFor) {
         return;
     }
@@ -158,6 +169,7 @@ void update() {
     auto* icons = unity::isAlive(screen)
                       ? api.GameObject_GetComponentsInChildren(screen, api.DynamicInputIcon, true)
                       : nullptr;
+    const double start = nowMs();
     int count = 0;
     for (int i = 0; icons != nullptr && i < il2cpp::arrayLength(icons); ++i) {
         Object* icon = il2cpp::arrayItem(icons, i);
@@ -166,7 +178,7 @@ void update() {
             ++count;
         }
     }
-    LOG_INFO("%d labels rewritten for the %s hand", count, now == 1 ? "right" : "left");
+    LOG_INFO("%d labels rewritten for the %s hand in %.1f ms", count, now == 1 ? "right" : "left", nowMs() - start);
 }
 
 void disable() {

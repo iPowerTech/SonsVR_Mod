@@ -74,6 +74,8 @@ struct Panel {
 struct SavedTexture {
     ID3D11Resource* texture = nullptr;
     char path[64] = {};
+    EyeView eye;        // for the dark edges, which are drawn into it first
+    float darkness = 0;
 };
 
 // One frame in flight, handed from the main thread to the render thread.
@@ -83,6 +85,9 @@ struct Frame {
     bool recentred = false;    // the tracking space has moved since the last tracked frame
     bool rendered = false;     // both eyes have actually been drawn
     Pose head;                 // tracking space, Unity axes
+    bool floorKnown = false;
+    float floor = 0;           // height of the real floor in the tracking space
+    float darkness = 0;        // of the edges of the view, 0 to 1
     Hand hands[2]; // left, right
     Panel panel;
     Picture settings;

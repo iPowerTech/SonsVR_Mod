@@ -7,6 +7,7 @@
 #include "haptics.h"
 #include "hook.h"
 #include "log.h"
+#include "two_hands.h"
 
 #include <algorithm>
 #include <cmath>
@@ -927,6 +928,10 @@ bool apart(Object* transform) {
     return false;
 }
 
+bool inHand() {
+    return ready();
+}
+
 bool supports() {
     return ready() && (g_holds == Holds::Support || g_holds == Holds::Rack);
 }
@@ -1012,12 +1017,12 @@ void placed(const aim::Hand& left) {
         if (g_design != nullptr) {
             forget();
         }
-        grasp::close(left.bone, nullptr);
+        two_hands::fingers(left.bone);
         return;
     }
     follow(gun);
     if (!ready()) {
-        grasp::close(left.bone, nullptr);
+        two_hands::fingers(left.bone);
         return;
     }
     g_gun = gun;
@@ -1041,7 +1046,7 @@ void placed(const aim::Hand& left) {
     if (g_ammo[0].alive() && isBow(*g_design)) {
         placeArrow(left);
     }
-    grasp::close(left.bone, g_holds == Holds::Ammo ? g_design->grip : nullptr);
+    grasp::close(0, left.bone, g_holds == Holds::Ammo ? g_design->grip : nullptr, g_holds == Holds::Nothing);
     // Where the hand would be if it had stayed on what it holds.
     if (g_holds == Holds::Support || g_holds == Holds::Rack || g_holds == Holds::Crank) {
         const Vec3 part = g_holds == Holds::Support ? supportPalm() - g_design->ahead * (g_atPump ? g_rackAt : 0.0f)

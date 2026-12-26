@@ -1,6 +1,7 @@
 #include "stereo.h"
 
 #include "aim.h"
+#include "reach.h"
 #include "reload.h"
 #include "cheats.h"
 #include "clock.h"
@@ -445,6 +446,8 @@ void saveSimulated(const xr::Frame& frame) {
     }
     static xr::SavedTexture saved[2];
     saved[0].texture = static_cast<ID3D11Resource*>(api.Texture_GetNativeTexturePtr(g_eyeTextures[0]));
+    saved[0].eye = frame.eyes[0];
+    saved[0].darkness = frame.darkness;
     saved[1].texture = frame.panel.texture;
     sprintf_s(saved[0].path, "%s_eye.bmp", name.c_str());
     sprintf_s(saved[1].path, "%s_panel.bmp", name.c_str());
@@ -675,7 +678,7 @@ bool install() {
         LOG_ERROR("MinHook: %s", MH_StatusToString(status));
         return false;
     }
-    return player::installHooks() && labels::install() && hands::install() && aim::install() && reload::install() && cheats::install() && haptics::install() && inventory::install() &&
+    return player::installHooks() && labels::install() && hands::install() && aim::install() && reach::install() && reload::install() && cheats::install() && haptics::install() && inventory::install() &&
            hook("DisplaySettings.SetTargetFrameRate", api.DisplaySettings_SetTargetFrameRate.address(),
                 &hookedSetFrameRate, &g_originalSetFrameRate) &&
            hook("XRLayout.AddCamera", api.XRLayout_AddCamera.address(), &hookedAddCamera, &g_originalAddCamera) &&

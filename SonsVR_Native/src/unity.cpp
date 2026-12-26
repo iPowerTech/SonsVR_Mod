@@ -72,6 +72,7 @@ bool resolvePlayer() {
     auto* physics = findClass(kPhysics, "UnityEngine", "Physics");
     auto* hit = findClass(kPhysics, "UnityEngine", "RaycastHit");
     auto* character = findClass(kGame, "", "FirstPersonCharacter");
+    auto* animatorControl = findClass(kGame, "", "PlayerAnimatorControl");
     auto* cursor = findClass(kGame, "Sons.Inventory", "InventoryCursorController");
     auto* biped = findClass(kFinalIK, "RootMotion.FinalIK", "BipedIK");
     auto* solvers = findClass(kFinalIK, "RootMotion.FinalIK", "BipedIKSolvers");
@@ -135,6 +136,9 @@ bool resolvePlayer() {
     auto* body = findClass(kPhysics, "UnityEngine", "Rigidbody");
     ok &= find(api.Rigidbody_get_isKinematic, body, "get_isKinematic", {});
     ok &= find(api.Rigidbody_get_mass, body, "get_mass", {});
+    ok &= find(api.Rigidbody_set_velocity, body, "set_velocity", {kVec3});
+    ok &= find(api.Rigidbody_Sleep, body, "Sleep", {});
+    ok &= findType(api.Rigidbody, body);
     ok &= find(api.Rigidbody_AddForceAtPosition, body, "AddForceAtPosition", {kVec3, kVec3, "UnityEngine.ForceMode"});
     ok &= find(api.GameObject_AddComponent, api.GameObject, "AddComponent", {kType});
     ok &= find(api.GameObject_get_layer, api.GameObject, "get_layer", {});
@@ -148,6 +152,7 @@ bool resolvePlayer() {
     ok &= find(api.LocalPlayer_get_Inventory, player, "get_Inventory", {});
     ok &= find(api.LocalPlayer_get_CarryBody, player, "get_CarryBody", {});
     ok &= find(api.LocalPlayer_get_IsInGolfCart, player, "get_IsInGolfCart", {});
+    ok &= find(api.LocalPlayer_get_IsInMidAction, player, "get_IsInMidAction", {});
     ok &= find(api.LocalPlayer_get_Vitals, player, "get_Vitals", {});
     auto* vitals = findClass(kGame, "", "Vitals");
     ok &= find(api.Vitals_get_Health, vitals, "get_Health", {});
@@ -170,16 +175,30 @@ bool resolvePlayer() {
     ok &= find(api.PlayerInventory_get_RightHandItem, inventory, "get_RightHandItem", {});
     ok &= find(api.PlayerInventory_get_LeftHandItem, inventory, "get_LeftHandItem", {});
     ok &= find(api.PlayerInventory_get_HeldOnlyItemController, inventory, "get_HeldOnlyItemController", {});
+    ok &= find(api.PlayerInventory_TryEquip, inventory, "TryEquip",
+               {"Sons.Inventory.ItemInstance", kBool, kBool, "System.Nullable<Sons.Items.Core.EquipmentSlot>", kBool, kBool});
+    ok &= find(api.PlayerInventory_DropRightHandItem, inventory, "DropRightHandItem", {kBool});
+    ok &= find(api.PlayerInventory_DropItemInternal, inventory, "DropItemInternal",
+               {kInt, "Sons.Inventory.ItemInstance", kBool, "UnityEngine.GameObject&", kInt});
+    ok &= find(api.ItemUtils_CalculateDropPositionAndRotation, findClass(kGame, "TheForest.Items.Utils", "ItemUtils"),
+               "CalculateDropPositionAndRotation",
+               {kInt, "Sons.Inventory.ItemInstance", kBool, "UnityEngine.Vector3&", "UnityEngine.Quaternion&",
+                "UnityEngine.Vector3&"});
     ok &= find(api.HeldOnlyItemController_get_Amount,
                findClass(kGame, "TheForest.Items.Special", "HeldOnlyItemController"), "get_Amount", {});
     ok &= find(api.ItemInstance_get_Data, findClass(kGame, "Sons.Inventory", "ItemInstance"), "get_Data", {});
     ok &= findOffset(api.itemData_type, findClass("Sons.Item", "Sons.Items.Core", "ItemData"), "_type");
+    ok &= findOffset(api.itemData_pickupPrefab, findClass("Sons.Item", "Sons.Items.Core", "ItemData"), "_pickupPrefab");
+    ok &= findOffset(api.itemData_canNotBeStored, findClass("Sons.Item", "Sons.Items.Core", "ItemData"), "_canNotBeStored");
+    ok &= findOffset(api.itemData_alwaysDropOnUnequip, findClass("Sons.Item", "Sons.Items.Core", "ItemData"),
+                     "_alwaysDropOnUnequip");
     auto* types = findClass("Sons.Item", "Sons.Items.Core", "Types");
     for (const char* name : {"Weapon", "RangedWeapon", "Axe"}) {
         int flag = 0;
         ok &= il2cpp::enumValue(types, name, flag);
         api.itemTypes_weapons |= flag;
     }
+    ok &= il2cpp::enumValue(types, "Droppable", api.itemTypes_droppable);
     auto* events = findClass(kGame, "", "animEventsManager");
     ok &= findType(api.AnimEventsManager, events);
     ok &= find(api.AnimEventsManager_enableWeapon, events, "enableWeapon", {});
@@ -209,6 +228,17 @@ bool resolvePlayer() {
                "OnAmmoSpent", {});
     ok &= find(api.RangedWeaponController_OnReloadAction, rangedController, "OnReloadAction",
                {"UnityEngine.InputSystem.InputAction.CallbackContext"});
+    constexpr const char* kThrowables[] = {"GrenadeWeaponController", "MolotovWeaponController", "SmallRockWeaponController",
+                                           "TimeBombWeaponController", "FlareWeaponController", "SpearWeaponController"};
+    for (size_t i = 0; i < std::size(kThrowables); ++i) {
+        Throwable& kind = api.throwables[i];
+        kind.name = kThrowables[i];
+        auto* controller = findClass(kGame, "Sons.Weapon", kind.name);
+        const bool spear = i + 1 == std::size(kThrowables);
+        ok &= find(kind.leaveHand, controller, spear ? "OnItemLeavesHandEvent" : "OnItemLeavesHandCallback", {});
+        ok &= find(kind.finish, controller, "AttackEndCallback", {});
+        ok &= find(kind.isIdle, controller, "IsItemIdle", {});
+    }
     auto* ranged = findClass(kGame, "Sons.Weapon", "RangedWeapon");
     ok &= find(api.RangedWeapon_GetProjectileTransform, ranged, "GetProjectileTransform", {});
     ok &= find(api.RangedWeapon_GetProjectileVisualTransform, ranged, "GetProjectileVisualTransform", {});
@@ -224,6 +254,12 @@ bool resolvePlayer() {
     ok &= findOffset(api.constraint_rotation, constraint, "_localRotation");
     ok &= find(api.RangedWeapon_ShootInternal, ranged, "ShootInternal", {kQuat});
     ok &= find(api.RangedWeapon_Throw, ranged, "Throw", {kVec3, kTransform, kVec3});
+    auto* grabber = findClass(kGame, "Sons.Gameplay.Grabber", "GrabberSimplePhysicsTriggers");
+    ok &= find(api.Grabber_Update, grabber, "Update", {});
+    ok &= find(api.Grabber_OnTriggerStay, grabber, "OnTriggerStay", {"UnityEngine.Collider"});
+    ok &= find(api.Grabber_CalculateTargetScore, grabber, "CalculateTargetScore", {"UnityEngine.Collider"});
+    ok &= findOffset(api.grabber_layer, grabber, "_pickupLayer");
+    ok &= findOffset(api.grabber_collider, grabber, "<FocusedCollider>k__BackingField");
     ok &= find(api.RangedWeapon_SimulateTrajectory, ranged, "SimulateTrajectory", {kVec3, kVec3});
     ok &= findOffset(api.ranged_ammo, ranged, "_ammo");
     auto* ammo = il2cpp::nestedClass(ranged, "Ammo");
@@ -233,6 +269,7 @@ bool resolvePlayer() {
     ok &= findOffset(api.ranged_isLocalPlayer, ranged, "_isLocalPlayer");
     ok &= findOffset(api.ranged_controller, ranged, "_rangedWeaponController");
     ok &= findOffset(api.ranged_trajectoryOffsetData, ranged, "_trajectoryOffsetData");
+    ok &= findOffset(api.ranged_trajectoryPath, ranged, "_trajectoryPathInstance");
     ok &= findOffset(api.trajectoryOffset_arcAngle, findClass(kGame, "", "ProjectileTrajectoryOffsetData"),
                      "_arcAngleOffset");
     ok &= findOffset(api.weapon_physicalSpawnPoint, findClass("BulletBallistics", "Ballistics", "Weapon"),
@@ -273,7 +310,16 @@ bool resolvePlayer() {
     ok &= findType(api.LayoutItemCursorSnapping, findClass(kGame, "Sons.Inventory", "LayoutItemCursorSnapping"));
     ok &= findType(api.HDAdditionalCameraData, data);
     ok &= find(api.FirstPersonCharacter_SetRunning, character, "SetRunning", {kBool});
+    ok &= find(api.FirstPersonCharacter_CanCrouch, character, "CanCrouch", {});
+    ok &= find(api.FirstPersonCharacter_StandUp, character, "StandUp", {});
+    ok &= findOffset(api.character_shouldCrouch, character, "_shouldCrouch");
+    ok &= findOffset(api.character_crouching, character, "<IsCrouchActive>k__BackingField");
+    ok &= findOffset(api.character_noRoomToStand, character, "_crouchHeightBlocked");
     ok &= find(api.SolverManager_LateUpdate, manager, "LateUpdate", {});
+    ok &= find(api.PlayerAnimatorControl_UpdateCameraAngleParams, animatorControl, "UpdateCameraAngleParams", {kFloat});
+    ok &= find(api.PlayerAnimatorControl_TrackNodding, animatorControl, "TrackNodding", {kFloat});
+    ok &= find(api.PlayerAnimatorControl_get_IsSwimming, animatorControl, "get_IsSwimming", {});
+    ok &= findOffset(api.animatorControl_isNetworkPlayer, animatorControl, "_isNetworkPlayer");
 
     ok &= findOffset(api.biped_solvers, biped, "solvers");
     ok &= findOffset(api.biped_references, biped, "references");
@@ -286,6 +332,8 @@ bool resolvePlayer() {
     ok &= findOffset(api.references_rightHand, references, "rightHand");
     ok &= findOffset(api.references_leftForearm, references, "leftForearm");
     ok &= findOffset(api.references_leftHand, references, "leftHand");
+    ok &= findOffset(api.references_leftCalf, references, "leftCalf");
+    ok &= findOffset(api.references_rightCalf, references, "rightCalf");
     ok &= findOffset(api.ik_position, limb, "IKPosition");
     ok &= findOffset(api.ik_positionWeight, limb, "IKPositionWeight");
     ok &= findOffset(api.ik_rotation, limb, "IKRotation");
@@ -456,6 +504,10 @@ bool resolve(bool withEngineFunctions) {
     if (withEngineFunctions) {
         api.Camera_ResetWorldToCameraMatrix = reinterpret_cast<void (*)(Object*)>(
             il2cpp::findIcall("UnityEngine.Camera::ResetWorldToCameraMatrix"));
+        api.LineRenderer_set_startWidth = reinterpret_cast<void (*)(Object*, float)>(
+            il2cpp::findIcall("UnityEngine.LineRenderer::set_startWidth"));
+        api.LineRenderer_set_endWidth = reinterpret_cast<void (*)(Object*, float)>(
+            il2cpp::findIcall("UnityEngine.LineRenderer::set_endWidth"));
         api.JobsUtility_SetWorkerCount = reinterpret_cast<void (*)(int)>(il2cpp::findIcall(
             "Unity.Jobs.LowLevel.Unsafe.JobsUtility::SetJobQueueMaximumActiveThreadCount"));
         api.JobsUtility_ResetWorkerCount = reinterpret_cast<void (*)()>(
@@ -465,6 +517,7 @@ bool resolve(bool withEngineFunctions) {
         api.Physics_ComputePenetration = reinterpret_cast<decltype(api.Physics_ComputePenetration)>(
             il2cpp::findIcall("UnityEngine.Physics::Query_ComputePenetration_Injected"));
         ok &= api.Physics_ComputePenetration != nullptr;
+        ok &= api.LineRenderer_set_startWidth != nullptr && api.LineRenderer_set_endWidth != nullptr;
         ok &= api.Camera_ResetWorldToCameraMatrix != nullptr && api.Texture_GetNativeTexturePtr != nullptr;
     }
     return ok;

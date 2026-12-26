@@ -57,6 +57,8 @@ add_library(sonsvr_core STATIC
     src/reload.cpp
     src/grasp.cpp
     src/haptics.cpp
+    src/height.cpp
+    src/dark_edges.cpp
     src/hook.cpp
     src/il2cpp_api.cpp
     src/input.cpp
@@ -71,6 +73,9 @@ add_library(sonsvr_core STATIC
     src/simulator.cpp
     src/solid.cpp
     src/stereo.cpp
+    src/reach.cpp
+    src/throwing.cpp
+    src/two_hands.cpp
     src/unity.cpp
     src/xr_runtime.cpp
 )

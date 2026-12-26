@@ -63,6 +63,7 @@ void load() {
     g_state = {};
     g_flat = false;
     g_state.head.position = {0, 1.7f, 0};
+    g_state.floorKnown = true;
     std::string line;
     while (std::getline(file, line)) {
         std::istringstream in(line);
@@ -93,6 +94,8 @@ void load() {
             in >> word;
             g_state.recentred = word != g_recentred;
             g_recentred = word;
+        } else if (word == "floor") {
+            in >> g_state.floor;
         } else if (word == "save") {
             in >> g_save;
         }
@@ -129,6 +132,8 @@ bool active() {
 void overlay(xr::Frame& frame) {
     load();
     frame.head = g_state.head;
+    frame.floorKnown = g_state.floorKnown;
+    frame.floor = g_state.floor;
     frame.hands[0] = g_state.hands[0];
     frame.hands[1] = g_state.hands[1];
     frame.recentred = g_state.recentred;

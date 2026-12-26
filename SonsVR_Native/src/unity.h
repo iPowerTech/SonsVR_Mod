@@ -42,6 +42,13 @@ struct RaycastHit {
 static_assert(sizeof(RaycastHit) == 44);
 constexpr int kDefaultTriggers = 0, kIgnoreTriggers = 1; // QueryTriggerInteraction
 
+// A kind of thing the player throws: what its controller does when the animation says so.
+struct Throwable {
+    const char* name = "";
+    Method<void(Object*)> leaveHand, finish;
+    Method<bool(Object*)> isIdle;
+};
+
 struct Api {
     // UnityEngine.Object
     Method<il2cpp::String*(Object*)> Object_get_name;
@@ -117,6 +124,9 @@ struct Api {
     Method<Bounds(Object*)> Mesh_get_bounds;
     Method<bool(Object*)> Rigidbody_get_isKinematic;
     Method<float(Object*)> Rigidbody_get_mass;
+    Method<void(Object*, Vec3)> Rigidbody_set_velocity;
+    Method<void(Object*)> Rigidbody_Sleep;
+    Object* Rigidbody = nullptr; // System.Type
     Method<void(Object*, Vec3, Vec3, int)> Rigidbody_AddForceAtPosition;
     Method<Object*(Object*, Object*)> GameObject_AddComponent;
     Method<int(Object*)> GameObject_get_layer;
@@ -180,6 +190,7 @@ struct Api {
     Method<Object*()> LocalPlayer_get_Inventory;
     Method<Object*()> LocalPlayer_get_CarryBody;
     Method<bool()> LocalPlayer_get_IsInGolfCart;
+    Method<bool()> LocalPlayer_get_IsInMidAction;
     Method<Object*()> LocalPlayer_get_Vitals;
     Method<Object*(Object*)> Vitals_get_Health;
     Method<Object*(Object*)> Vitals_get_Stamina;
@@ -196,10 +207,18 @@ struct Api {
     Method<bool(Object*)> CarryBody_IsCarryingBody;
     Method<Object*(Object*)> PlayerInventory_get_RightHandItem, PlayerInventory_get_LeftHandItem;
     Method<Object*(Object*)> PlayerInventory_get_HeldOnlyItemController;
+    // An item, whether it was picked up in the world, two flags, a Nullable<EquipmentSlot>, two more flags
+    Method<bool(Object*, Object*, bool, bool, uint64_t, bool, bool)> PlayerInventory_TryEquip;
+    Method<void(Object*, bool)> PlayerInventory_DropRightHandItem;
+    Method<void(int, Object*, bool, Object**, int)> PlayerInventory_DropItemInternal; // gives the new object
+    Method<void(int, Object*, bool, Vec3*, Quat*, Vec3*)> ItemUtils_CalculateDropPositionAndRotation;
     Method<int(Object*)> HeldOnlyItemController_get_Amount;
     Method<Object*(Object*)> ItemInstance_get_Data;
     int itemData_type = 0;
+    int itemData_pickupPrefab = 0;
+    int itemData_canNotBeStored = 0, itemData_alwaysDropOnUnequip = 0;
     int itemTypes_weapons = 0; // flags
+    int itemTypes_droppable = 0;
     Object* AnimEventsManager = nullptr; // System.Type
     Method<void(Object*)> AnimEventsManager_enableWeapon;
     Method<void(Object*)> AnimEventsManager_disableWeapon;
@@ -228,12 +247,21 @@ struct Api {
     Method<Object*(Object*)> RangedWeapon_GetProjectileVisualTransform;
     Method<void(Object*, Quat)> RangedWeapon_ShootInternal;
     Method<void(Object*, Vec3, Object*, Vec3)> RangedWeapon_Throw;
+    // What offers the things in front of the player to be taken.
+    Method<void(Object*)> Grabber_Update;
+    Method<void(Object*, Object*)> Grabber_OnTriggerStay;
+    Method<float(Object*, Object*)> Grabber_CalculateTargetScore;
+    int grabber_layer = 0, grabber_collider = 0;
     Method<void(Object*, Vec3, Vec3)> RangedWeapon_SimulateTrajectory; // returns a structure, only to be hooked
     int rangedController_constraint = 0, rangedController_charging = 0, rangedController_mustAim = 0;
     int rangedController_fireDelay = 0, rangedController_sinceShot = 0, rangedController_unequipping = 0;
     int constraint_hasDefaults = 0, constraint_position = 0, constraint_rotation = 0; // ProjectileTransformConstraint
     int ranged_ammo = 0, ammo_count = 0, ammo_capacity = 0;
+    Throwable throwables[6];
     int ranged_isLocalPlayer = 0, ranged_controller = 0, ranged_trajectoryOffsetData = 0;
+    int ranged_trajectoryPath = 0;
+    void (*LineRenderer_set_startWidth)(Object*, float) = nullptr;
+    void (*LineRenderer_set_endWidth)(Object*, float) = nullptr;
     int trajectoryOffset_arcAngle = 0;
     int weapon_physicalSpawnPoint = 0;
 
@@ -252,11 +280,17 @@ struct Api {
     Object* LayoutItemCursorSnapping = nullptr;
     Object* HDAdditionalCameraData = nullptr;
     Method<void(Object*, bool)> FirstPersonCharacter_SetRunning;
+    Method<bool(Object*)> FirstPersonCharacter_CanCrouch;
+    Method<void(Object*)> FirstPersonCharacter_StandUp;
+    int character_shouldCrouch = 0, character_crouching = 0, character_noRoomToStand = 0;
     Method<void(Object*)> SolverManager_LateUpdate;
+    Method<void(Object*, float)> PlayerAnimatorControl_UpdateCameraAngleParams, PlayerAnimatorControl_TrackNodding;
+    Method<bool(Object*)> PlayerAnimatorControl_get_IsSwimming;
+    int animatorControl_isNetworkPlayer = 0;
     int biped_solvers = 0, biped_references = 0;
     int solvers_leftHand = 0, solvers_rightHand = 0;
     int references_pelvis = 0, references_leftUpperArm = 0, references_rightUpperArm = 0, references_rightHand = 0, references_rightForearm = 0,
-        references_leftHand = 0, references_leftForearm = 0;
+        references_leftHand = 0, references_leftForearm = 0, references_leftCalf = 0, references_rightCalf = 0;
     int ik_position = 0, ik_positionWeight = 0, ik_rotation = 0, ik_rotationWeight = 0;
     int ik_bendModifier = 0, ik_bendModifierWeight = 0, ik_bendGoal = 0;
     int mouseEvents_layerMask = 0, mouseEvents_range = 0, mouseEvents_holdAngle = 0, mouseEvents_wide = 0, mouseEvents_selected = 0;
