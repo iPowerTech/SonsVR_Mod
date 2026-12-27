@@ -56,7 +56,7 @@ std::vector<Obstacle> g_obstacles;
 
 // A hand and what it holds.
 struct Held {
-    const int side; // 0 left, 1 right
+    const int side; // 0 left, 1 right, 2 on both arms
     Part parts[kMaxParts];
     int count = 0;
     const Object* item = nullptr; // only compared
@@ -80,9 +80,10 @@ struct Held {
     void follow(Object* bone);
     bool moveOut(Pose& at, const Pose& from, float dt);
     float deepest(const Pose& at) const;
-    Pose hold(const Pose& wanted, Object* bone, Object* player);
+    Pose hold(const Pose& wanted, Object* bone, Object* player, const Object* now);
 };
-Held g_held[2]{{0}, {1}};
+Held g_held[3]{{0}, {1}, {kCarried}};
+constexpr const char* kNames[] = {"Left hand", "Right hand", "Both arms"};
 
 Pose poseOf(Object* transform) {
     return {api.Transform_get_position(transform), api.Transform_get_rotation(transform)};
@@ -113,7 +114,7 @@ void Held::addPart(Object* transform, Vec3 center, Vec3 half, const char* what) 
     }
     api.BoxCollider_set_size(part.probeCollider.get(), part.half * 2.0f);
     ++count;
-    LOG_INFO("%s hand holds: %s '%s' %.0f x %.0f x %.0f cm", side == 0 ? "Left" : "Right", what, il2cpp::toUtf8(api.Object_get_name(transform)).c_str(),
+    LOG_INFO("%s: %s '%s' %.0f x %.0f x %.0f cm", kNames[side], what, il2cpp::toUtf8(api.Object_get_name(transform)).c_str(),
              part.half.x * 200, part.half.y * 200, part.half.z * 200);
 }
 
@@ -166,7 +167,7 @@ bool Held::measure(Object* bone) {
     through = true; // the new shape may be inside of something
     for (size_t i = 0; i < models.size(); ++i) {
         const Model& model = models[i];
-        if (i > 0) {
+        if (i > 0 || side == kCarried) { // a load has no handle
             addPart(model.transform, model.center, model.half, "piece");
             continue;
         }
@@ -335,8 +336,8 @@ void Held::feel(const Pose& wanted, const Pose& before, float dt) {
     }
     const double now = nowMs();
     const auto pulse = [&](float strength, float ms) {
-        haptics::pulse(side, strength, ms);
-        if (side == 1 && two_hands::holding()) {
+        haptics::pulse(side == 0 ? 0 : 1, strength, ms);
+        if (side == kCarried || (side == 1 && two_hands::holding())) {
             haptics::pulse(0, strength, ms);
         }
     };
@@ -359,9 +360,7 @@ void Held::feel(const Pose& wanted, const Pose& before, float dt) {
     }
 }
 
-Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
-    // Not the bag, the notebook or the backpack: those are looked at, not swung around.
-    const Object* now = !hands::inVehicle() && gameplay::playing() ? hands::itemIn(side) : nullptr;
+Pose Held::hold(const Pose& wanted, Object* bone, Object* player, const Object* now) {
     if (now == nullptr || !isAlive(bone) || !isAlive(player)) {
         solid::letGo(side);
         return wanted;
@@ -400,7 +399,7 @@ Pose Held::hold(const Pose& wanted, Object* bone, Object* player) {
 
     if (!valid || length(wanted.position - hand.position) > kTooFar) {
         if (valid && !through) {
-            LOG_INFO("%s item goes through, too far from the hand", side == 0 ? "Left" : "Right");
+            LOG_INFO("%s: goes through, too far from the controller", kNames[side]);
         }
         valid = through = true;
         hand = wanted;
@@ -473,7 +472,13 @@ void letGo(int side) {
 }
 
 Pose hold(int side, const Pose& wanted, Object* bone, Object* player) {
-    return g_held[side].hold(wanted, bone, player);
+    // Not the bag, the notebook or the backpack: those are looked at, not swung around.
+    const Object* now = !hands::inVehicle() && gameplay::playing() ? hands::itemIn(side) : nullptr;
+    return g_held[side].hold(wanted, bone, player, now);
+}
+
+Pose carry(const Pose& wanted, Object* root, Object* player) {
+    return g_held[kCarried].hold(wanted, root, player, root);
 }
 
 } // namespace sonsvr::solid

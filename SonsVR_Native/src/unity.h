@@ -213,6 +213,8 @@ struct Api {
     Method<void(int, Object*, bool, Object**, int)> PlayerInventory_DropItemInternal; // gives the new object
     Method<void(int, Object*, bool, Vec3*, Quat*, Vec3*)> ItemUtils_CalculateDropPositionAndRotation;
     Method<int(Object*)> HeldOnlyItemController_get_Amount;
+    int heldOnly_items = 0, heldOnly_itemId = 0;
+    int heldOnlyKind_held = 0, heldOnlyKind_itemId = 0;
     Method<Object*(Object*)> ItemInstance_get_Data;
     int itemData_type = 0;
     int itemData_pickupPrefab = 0;

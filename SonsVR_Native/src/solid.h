@@ -11,6 +11,10 @@ namespace sonsvr::solid {
 // Returns where the hand can be. Once for each hand and frame.
 Pose hold(int side, const Pose& wanted, il2cpp::Object* bone, il2cpp::Object* player);
 
+// The same for a load on both arms: `root` is the object of the game that all of it hangs on, `wanted` where that goes.
+constexpr int kCarried = 2; // for letGo()
+Pose carry(const Pose& wanted, il2cpp::Object* root, il2cpp::Object* player);
+
 // The long thin part of what the right hand holds, seen from its bone: from the near end to the far one.
 struct Shaft {
     Vec3 butt, head;

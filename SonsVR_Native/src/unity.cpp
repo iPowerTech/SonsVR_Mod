@@ -186,6 +186,12 @@ bool resolvePlayer() {
                 "UnityEngine.Vector3&"});
     ok &= find(api.HeldOnlyItemController_get_Amount,
                findClass(kGame, "TheForest.Items.Special", "HeldOnlyItemController"), "get_Amount", {});
+    auto* heldOnly = findClass(kGame, "TheForest.Items.Special", "HeldOnlyItemController");
+    ok &= findOffset(api.heldOnly_items, heldOnly, "_heldOnlyItems");
+    ok &= findOffset(api.heldOnly_itemId, heldOnly, "_heldItemId");
+    auto* heldOnlyKind = il2cpp::nestedClass(heldOnly, "ControllerItemData");
+    ok &= findOffset(api.heldOnlyKind_held, heldOnlyKind, "_held");
+    ok &= findOffset(api.heldOnlyKind_itemId, heldOnlyKind, "_itemId");
     ok &= find(api.ItemInstance_get_Data, findClass(kGame, "Sons.Inventory", "ItemInstance"), "get_Data", {});
     ok &= findOffset(api.itemData_type, findClass("Sons.Item", "Sons.Items.Core", "ItemData"), "_type");
     ok &= findOffset(api.itemData_pickupPrefab, findClass("Sons.Item", "Sons.Items.Core", "ItemData"), "_pickupPrefab");

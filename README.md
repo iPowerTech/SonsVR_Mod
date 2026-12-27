@@ -17,6 +17,8 @@ run. No game file is replaced, and existing saves keep working.
   touch when they are swung, as in a native VR game. Touching something slowly does nothing.
 - **Solid items, in both hands.** Weapons, sticks, the flashlight and anything else in hand stop at
   trees, crates and the ground, slide along them and push loose objects.
+- **Logs, planks and stones on both arms.** They lie on the two hands, turn with them and stop at what is
+  in the way.
 - **Grip that takes, holds and drops.** One pull takes, uses or opens. Held, it aims a weapon or
   carries what it took, and letting go drops it.
 - **Punches** with empty hands, by moving the fist.
@@ -167,7 +169,7 @@ the simulated headset. `SonsVR_Mod/` holds the C# version, which is no longer de
 
 - **The processor is the limit.** The game needs about 10 ms per frame on its main thread by itself, so
   lowering the resolution helps less than expected.
-- **Logs and stones carried in both arms are not solid**, and creatures do not stop a weapon.
+- **Creatures do not stop a weapon** or a load.
 - **No charged attacks and no smash on the ground**: they only exist as animations.
 - **The character holds its tools in the right hand**, with the left-handed layout too.
 - **Less tested:** vehicles, cutscenes, sleeping, firearms and spears against obstacles.

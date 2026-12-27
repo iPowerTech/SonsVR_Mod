@@ -3,6 +3,7 @@
 #include "reload.h"
 
 #include "aim.h"
+#include "carry.h"
 #include "clock.h"
 #include "config.h"
 #include "gameplay.h"
@@ -138,6 +139,7 @@ TurnedBone g_legs[2][3];      // thigh, shin and foot, for each side
 float g_rolls[2] = {};       // of the hands, in degrees, without a jump at half a turn
 
 void putBonesBack() {
+    carry::putBack();
     for (MovedBone* bone : {&g_hands[0], &g_hands[1], &g_shoulders[0], &g_shoulders[1], &g_pelvis}) {
         bone->putBack();
     }
@@ -549,6 +551,7 @@ void driveArms(Object* biped, const xr::Frame& frame, aim::Hand (&hands)[2]) {
     }
     aim::hold(hands[1], hands[0]);
     two_hands::steady(hands[1], hands[0]);
+    carry::steady(hands, headInWorld(frame.head), g_player.get());
     bool attached = false;
     // The right one first: the left one may hold on to what it carries.
     for (int i = 1; i >= 0; --i) {
@@ -622,6 +625,7 @@ void hookedLateUpdate(Object* self, const MethodInfo* method) {
                     turnForeArm(i, self, hands[i].bone);
                 }
             }
+            carry::placed();
             throwing::look(headInWorld(frame.head));
             aim::placed(hands[1]);
             reload::placed(hands[0]);
