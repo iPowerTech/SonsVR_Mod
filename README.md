@@ -2,7 +2,7 @@
 
 > Full VR for *Sons of the Forest* on PC, through SteamVR. The game has no VR mode; this adds one.
 
-**Version 0.1.0-alpha: rewritten from scratch, fully native.** The mod is now a single C++ DLL that
+**Version 0.2.0-alpha: rewritten from scratch, fully native.** The mod is now a single C++ DLL that
 talks to the game and to **OpenXR** directly. It uses **no mod loader**: no MelonLoader, no
 Il2CppInterop, no SteamVR plugin. There is nothing to download and nothing to generate on the first
 run. No game file is replaced, and existing saves keep working.
@@ -19,6 +19,9 @@ run. No game file is replaced, and existing saves keep working.
   trees, crates and the ground, slide along them and push loose objects.
 - **Logs, planks and stones on both arms.** They lie on the two hands, turn with them and stop at what is
   in the way.
+- **Building where the hand points.** Loose pieces and the structures of the book go where the right hand points,
+  or both hands while they carry a load. With an axe or a chainsaw the look goes on choosing the place.
+  A stick is planted with the right trigger while the grip holds it; the left trigger switches between fire and post.
 - **Grip that takes, holds and drops.** One pull takes, uses or opens. Held, it aims a weapon or
   carries what it took, and letting go drops it.
 - **Punches** with empty hands, by moving the fist.
@@ -57,13 +60,20 @@ run. No game file is replaced, and existing saves keep working.
 - **No frame limit**: the headset sets the pace.
 - **Recentring from SteamVR** moves the world and the menus together.
 - **Worker threads kept to a few**, which saves main thread time on processors with many cores.
-
 - **Head tracking with position**, and correct projection on canted displays such as the Quest 3.
-- **Arms that follow the controllers**, and a body that turns when the player really turns.
-- **Snap or smooth turning.**
-- **Comfort**: height calibration, seated play, real crouching and darkened edges while moving.
+- **Arms that follow the controllers**, with forearms that turn with the hand, and a body that turns when the
+  player really turns.
 - **Menus, HUD and loading screens in the room**, with a laser pointer.
 - **Settings panel in the headset**, and one eye shown on the monitor.
+
+### Comfort
+
+- **Height calibration**, standing or seated. Press both sticks, choose Calibrate, look ahead, spread the arms as in the
+  picture and keep the right stick pressed.
+- **Real crouching**: the character crouches when the player does. It can be switched off.
+- **Seated play**, where only the stick crouches.
+- **Darkened edges** while a stick moves or turns the player, with adjustable strength.
+- **Snap or smooth turning.**
 
 ---
 
@@ -75,7 +85,7 @@ Triggers are T, grips are G, sticks are S, with L or R for the hand. These are t
 |---|---|---|
 | LS | Left stick | Walk |
 | RS | Right stick | Turn; up runs, down crouches |
-| RT | Right trigger | Shoot, throw, punch, use a tool |
+| RT | Right trigger | Shoot, throw, punch, use a tool, place a piece |
 | RG | Right grip | Short pull: take into the backpack, use, open. Held: aim, or hold what was taken; let go to drop it |
 | LT | Left trigger | Second action: block, aim, place mode |
 | A | A | Jump, skip |
@@ -115,7 +125,7 @@ On the keyboard, `Insert` opens the settings, `F7` switches stereo on and off, `
 ## Installation
 
 1. Close the game.
-2. Run `SONS_VR_v0.1.0-alpha_oneclick.exe` from the
+2. Run `SONS_VR_v0.2.0-alpha_oneclick.exe` from the
    [releases](https://github.com/iPowerTech/SonsVR_Mod/releases) and choose the folder of the game.
 3. Start SteamVR, then the game.
 
@@ -141,6 +151,12 @@ the game, each with a description. Installing a newer version keeps that file.
 | `FovWidth`, `FovHeight` | `0.90`, `0.86` | Part of the field of view that is drawn. |
 | `LeftHanded` | `0` | Mirrored layout. |
 | `SolidWeapons` | `1` | What the hands hold stops at what it touches. |
+| `BuildByHand` | `1` | Pieces are built where the hand points; `0`: where the player looks. |
+| `ManualReload` | `1` | Weapons are reloaded by hand; `0`: with the animation of the game. |
+| `Vibration` | `1` | Strength of the vibration, from `0` to `1`. |
+| `PhysicalCrouch` | `1` | The character crouches when the player does. |
+| `PlaySeated` | `0` | Only the stick crouches. |
+| `DarkEdges` | `0.5` | Darkened edges while moving, from `0` to `1`. |
 | `SmoothTurn` | `0` | Smooth turning instead of steps. |
 | `EyeHeight` | `0.19` | Raises the viewpoint, in metres. |
 | `VolumetricsOff` | `0` | Fog and clouds off, for speed. |
@@ -172,7 +188,8 @@ the simulated headset. `SonsVR_Mod/` holds the C# version, which is no longer de
 - **Creatures do not stop a weapon** or a load.
 - **No charged attacks and no smash on the ground**: they only exist as animations.
 - **The character holds its tools in the right hand**, with the left-handed layout too.
-- **Less tested:** vehicles, cutscenes, sleeping, firearms and spears against obstacles.
+- **Less tested:** vehicles, cutscenes, sleeping, firearms and spears against obstacles. When building: walls of
+  several points, structures on trees and dismantling.
 - **A game update can switch the mod off.** It checks what it needs at the start and stays off if
   something is missing; the game then runs as usual.
 - **No official VR support.** All of this is injected into a game that has no VR mode.

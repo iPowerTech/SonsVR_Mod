@@ -6,9 +6,10 @@ A native rewrite of the VR mod: one C++ DLL, OpenXR, no MelonLoader, no Il2CppIn
 **Status:** every feature of the C# mod has a native counterpart. Tried in the game with a simulated
 headset: menus, loading screen, view, arms, snap turning, walking, running, jumping, crouching, backpack
 (pointing, taking, opening the emergency pack), notebook, quick select bag, GPS, lighter, orders to Kelvin,
-felling a tree with real swings, opening crates, carrying a log, putting a tool away, pause menu, settings
-panel, left-handed layout, recentring. Written but not tried: sleeping, building rotation, dismantling,
-reloading and shooting, radio, smooth turning, vehicles, cutscenes, sliders of the settings panel. Notebook,
+felling a tree with real swings, opening crates, carrying a log, putting a tool away, shooting, reloading by
+hand, throwing by gesture, two-handed melee, height calibration, placing and rotating pieces by hand, pause menu,
+settings panel, left-handed layout, recentring. Written but not tried: sleeping, dismantling, walls of several
+points, structures on trees, radio, smooth turning, vehicles, cutscenes, sliders of the settings panel. Notebook,
 GPS and lighter only exist once the emergency pack has been opened.
 
 One start out of eight on the real runtime logged no frame timings for over 20 seconds after the
@@ -102,14 +103,14 @@ controller, and what it touches while its tip is faster than 3 m/s is hit. Turni
 normally switches the colliders of a weapon on for a part of its animation; here the speed does it
 (`hands::strike`), and what the blade was already touching at that moment does not count. A swing costs the
 stamina the game asks for one. Not carried over: charged attacks and the smash on the ground, which only exist
-as animations. Chainsaw, shovel and pickaxe are worked with the trigger, and a spear is thrown with it while
-aiming.
+as animations. Chainsaw, shovel and pickaxe are worked with the trigger. Stones, grenades, molotovs and spears are
+aimed by looking while the grip is held, and thrown by opening it during a swing or with the trigger.
 
 What the hands hold is solid (`src/solid.*`, `SolidWeapons`), a stick or a gun like an axe: it stops at trees, rocks,
 buildings and the ground, slides along them, and pushes loose things. The hand stays with the weapon. After 50 cm between weapon and controller it
 goes through. Its shape is taken from the box around the visible model, the only thing the build lets us read; the
 colliders the game hits with are much larger. A blow may sink in 5 cm, so that the game notices it. Creatures do
-not stop it. Logs and stones carried in both arms are not solid.
+not stop it. Logs, planks and stones carried in both arms are solid too (`src/carry.*`).
 
 `LeftHanded` mirrors everything, labels included. The character still holds its tools in the right hand, so
 blades follow the right controller all the same.
@@ -140,6 +141,18 @@ that goes through what the hand touches (`inventory::reach`).
 | `src/inventory.*` | Backpack and pointing at things in the world |
 | `src/gameplay.*` | Controllers to gamepad |
 | `src/solid.*` | Keeps what the hands hold out of what it touches |
+| `src/carry.*` | Logs, planks and stones on both arms |
+| `src/building.*` | Pieces and structures placed where the hand points |
+| `src/aim.*` | Shots along the barrel |
+| `src/reload.*`, `src/bends.h` | Reloading by hand, bows and the crossbow |
+| `src/throwing.*` | Throwing by gesture |
+| `src/two_hands.*` | The left hand on the shaft of melee weapons |
+| `src/reach.*` | Taking things by touch |
+| `src/grasp.*` | Fingers |
+| `src/haptics.*` | Vibration |
+| `src/height.*` | Height calibration |
+| `src/dark_edges.*` | Darkened edges while moving |
+| `src/cheats.*` | Values that do not run down |
 | `src/hands.*` | Prompts on screen, what the character holds, when a weapon hits |
 | `src/labels.*` | Names of the controller buttons in place of keys |
 | `src/input.*` | Gamepad, keyboard and mouse events for the engine |
