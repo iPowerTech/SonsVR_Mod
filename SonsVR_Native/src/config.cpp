@@ -74,6 +74,7 @@ const Setting kSettings[] = {
     SHOWN_TOGGLE("Arms", arms, 1, "Arms", "Follow the controllers"),
     SHOWN("ArmStrength", armStrength, 0.0f, 1.0f, 1, "Arms", "Strength"),
     SHOWN_TOGGLE("SolidWeapons", solidWeapons, 1, "Arms", "Held items are solid"),
+    SHOWN_TOGGLE("BuildByHand", buildByHand, 1, "Arms", "Build where the hand points"),
     SHOWN_TOGGLE("ManualReload", manualReload, 1, "Arms", "Reload guns by hand"),
     SHOWN("LeftPitch", leftPitch, -45.0f, 45.0f, 1, "Arms", "Left hand pitch"),
     SHOWN("LeftYaw", leftYaw, -45.0f, 45.0f, 1, "Arms", "Left hand yaw"),

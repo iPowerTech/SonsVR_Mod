@@ -77,6 +77,7 @@ add_library(sonsvr_core STATIC
     src/throwing.cpp
     src/two_hands.cpp
     src/carry.cpp
+    src/building.cpp
     src/unity.cpp
     src/xr_runtime.cpp
 )

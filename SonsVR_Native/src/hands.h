@@ -21,6 +21,7 @@ Offer offered();
 bool weapon();    // something to attack or aim with is in the right hand
 bool blade();     // one that hits by touching: axes, clubs, knives, spears
 bool spear();     // a blade that can also be thrown
+bool stick();     // a plain stick, which is also a building piece
 bool tool();      // one whose work is an animation of the game: chainsaw, shovel, pickaxe
 
 // Where the left hand may hold the melee weapon of the right one as well: nowhere, only behind the right hand because
@@ -53,6 +54,7 @@ Load carried();
 bool holdsNew(double since, const il2cpp::Object* before);
 const il2cpp::Object* kindHeld(); // in the right hand, null when it is empty, only to compare
 bool canStore(); // what the right hand holds goes into the backpack, unlike a big stone
+bool axe();      // what the right hand holds cuts wood
 bool canDrop(); // what the right hand holds may lie on the ground
 void drop(Vec3 speed); // from the palm, with the speed the hand had when it opened
 bool busy();    // with an animation of the game, which puts nothing away meanwhile

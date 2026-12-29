@@ -1,6 +1,7 @@
 #include "stereo.h"
 
 #include "aim.h"
+#include "building.h"
 #include "reach.h"
 #include "reload.h"
 #include "cheats.h"
@@ -678,7 +679,7 @@ bool install() {
         LOG_ERROR("MinHook: %s", MH_StatusToString(status));
         return false;
     }
-    return player::installHooks() && labels::install() && hands::install() && aim::install() && reach::install() && reload::install() && cheats::install() && haptics::install() && inventory::install() &&
+    return player::installHooks() && labels::install() && hands::install() && aim::install() && building::install() && reach::install() && reload::install() && cheats::install() && haptics::install() && inventory::install() &&
            hook("DisplaySettings.SetTargetFrameRate", api.DisplaySettings_SetTargetFrameRate.address(),
                 &hookedSetFrameRate, &g_originalSetFrameRate) &&
            hook("XRLayout.AddCamera", api.XRLayout_AddCamera.address(), &hookedAddCamera, &g_originalAddCamera) &&

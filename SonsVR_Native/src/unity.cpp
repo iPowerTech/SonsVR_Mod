@@ -205,6 +205,7 @@ bool resolvePlayer() {
         api.itemTypes_weapons |= flag;
     }
     ok &= il2cpp::enumValue(types, "Droppable", api.itemTypes_droppable);
+    ok &= il2cpp::enumValue(types, "Axe", api.itemTypes_axe);
     auto* events = findClass(kGame, "", "animEventsManager");
     ok &= findType(api.AnimEventsManager, events);
     ok &= find(api.AnimEventsManager_enableWeapon, events, "enableWeapon", {});
@@ -289,6 +290,16 @@ bool resolvePlayer() {
     ok &= findOffset(api.cursorState_priority, cursorState, "_priority");
     ok &= findOffset(api.cursorState_enabled, cursorState, "_enabled");
     ok &= find(api.LocalPlayer_get_MainCam, player, "get_MainCam", {});
+    ok &= find(api.LocalPlayer_GetSteadyCamPos, player, "GetSteadyCamPos", {});
+    ok &= find(api.ActiveWorldLocation_get_Transform, findClass("Endnight", "Endnight.Utilities", "ActiveWorldLocation"),
+               "get_Transform", {});
+    ok &= find(api.ConstructionManager_LastUpdate, findClass("Sons.Construction", "Construction", "ConstructionManager"),
+               "Endnight.Animation.ILastUpdateProxyReceiver.LastUpdate", {});
+    auto* structurePlace = findClass(kGame, "TheForest.Player.Actions", "PlayerStructurePlaceAction");
+    ok &= find(api.PlayerStructurePlaceAction_LateUpdate, structurePlace, "LateUpdate", {});
+    ok &= findOffset(api.structurePlace_active, structurePlace, "<InPlacementMode>k__BackingField");
+    ok &= findOffset(api.structurePlace_operation, structurePlace, "_activePlaceOperation");
+    ok &= findOffset(api.structurePlace_multiple, structurePlace, "_multiplePlaceOperation");
     ok &= find(api.LocalPlayer_get_InventoryCam, player, "get_InventoryCam", {});
     ok &= find(api.LocalPlayer_get_FpCharacter, player, "get_FpCharacter", {});
     ok &= find(api.LocalPlayer_get_MainRotator, player, "get_MainRotator", {});

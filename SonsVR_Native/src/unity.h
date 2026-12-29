@@ -221,6 +221,7 @@ struct Api {
     int itemData_canNotBeStored = 0, itemData_alwaysDropOnUnequip = 0;
     int itemTypes_weapons = 0; // flags
     int itemTypes_droppable = 0;
+    int itemTypes_axe = 0;
     Object* AnimEventsManager = nullptr; // System.Type
     Method<void(Object*)> AnimEventsManager_enableWeapon;
     Method<void(Object*)> AnimEventsManager_disableWeapon;
@@ -270,6 +271,10 @@ struct Api {
     // The character
     Method<Object*()> LocalPlayer_get_GameObject;
     Method<Object*()> LocalPlayer_get_MainCam;
+    Method<Vec3()> LocalPlayer_GetSteadyCamPos;
+    Method<Object*()> ActiveWorldLocation_get_Transform;
+    Method<void(Object*)> ConstructionManager_LastUpdate, PlayerStructurePlaceAction_LateUpdate;
+    int structurePlace_active = 0, structurePlace_operation = 0, structurePlace_multiple = 0;
     Method<Object*()> LocalPlayer_get_InventoryCam;
     Method<Object*()> LocalPlayer_get_FpCharacter;
     Method<Object*()> LocalPlayer_get_MainRotator;

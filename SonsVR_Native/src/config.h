@@ -55,6 +55,7 @@ struct Config {
     bool arms = true;
     float armStrength = 1.0f;
     bool solidWeapons = true;
+    bool buildByHand = true;         // pieces go where the hand points, not where the player looks
     bool manualReload = true;        // magazines, slides and pumps are worked with the left hand
     float leftPitch = 0, leftYaw = 0, leftRoll = 0;
     float rightPitch = 0, rightYaw = 0, rightRoll = 0;

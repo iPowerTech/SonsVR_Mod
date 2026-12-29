@@ -1,6 +1,7 @@
 #include "gameplay.h"
 
 #include "aim.h"
+#include "building.h"
 #include "clock.h"
 #include "config.h"
 #include "grasp.h"
@@ -182,6 +183,9 @@ struct Grab {
             }
         }
         carryItem(grips[carrier], now);
+        if (hands::stick()) {
+            return false; // aiming with a stick is blocking, and the game builds nothing meanwhile
+        }
         if (picked) {
             return carrying && carrier == mainHand() && now - pickedAt > kAimAfterMs && hands::weapon();
         }
@@ -291,6 +295,8 @@ struct State {
     bool aiming = false;
     bool wasReload = false, reloadWithGrip = false;
     bool buildArmed = true;
+    bool wasPulled = false;
+    double pulledAt = -1e9;
     bool running = false;
     float jumpPause = 0, swingPause = 0;
     bool ducking = false;
@@ -557,6 +563,15 @@ void update(const xr::Frame& frame, Mode mode, float dt) {
     bool attack = false;
     if (throwing::update(frame.hands[1], frame.head.rotation, canThrow, second > 0, s.aiming, pulled, attack)) {
         wanted = attack;
+    }
+    // The game confirms a structure of the book only when the button is released quickly.
+    constexpr double kShortMs = 80;
+    if (pulled && !s.wasPulled) {
+        s.pulledAt = nowMs();
+    }
+    s.wasPulled = pulled;
+    if (mode == Mode::Play && building::placing()) {
+        wanted = nowMs() - s.pulledAt < kShortMs;
     }
     if (wanted && mode != Mode::Backpack) {
         hands::attackAsked();

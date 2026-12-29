@@ -62,7 +62,7 @@ UpdateFunction* g_originalEnableWeapon = nullptr;
 struct Controller {
     Object* object = nullptr; // only valid while fresh
     double seen = -1e9;
-    bool spear = false, tool = false;
+    bool spear = false, tool = false, stick = false;
     SecondHand second = SecondHand::None;
 } g_controller;
 UpdateFunction* g_originalMeleeUpdate = nullptr;
@@ -180,6 +180,7 @@ void hookedMeleeUpdate(Object* self, const MethodInfo* method) {
         };
         g_controller.object = self;
         g_controller.spear = has("Spear");
+        g_controller.stick = kind == "StickWeaponController";
         g_controller.tool = has("Chainsaw") || has("ChainSaw") || has("Shovel") || has("Pickaxe") || has("PickAxe");
         // The game works the chainsaw with both hands itself.
         g_controller.second = has("Chainsaw") || has("ChainSaw") || has("Knife") || has("Machete") || has("Baton")
@@ -240,6 +241,10 @@ bool blade() {
 
 bool spear() {
     return blade() && g_controller.spear;
+}
+
+bool stick() {
+    return blade() && g_controller.stick;
 }
 
 bool tool() {
@@ -328,6 +333,12 @@ bool canStore() {
     Object* data = item != nullptr ? api.ItemInstance_get_Data(item) : nullptr;
     return data != nullptr && !unity::field<bool>(data, api.itemData_canNotBeStored) &&
            !unity::field<bool>(data, api.itemData_alwaysDropOnUnequip);
+}
+
+bool axe() {
+    Object* item = rightHandItem();
+    Object* data = item != nullptr ? api.ItemInstance_get_Data(item) : nullptr;
+    return data != nullptr && (unity::field<int>(data, api.itemData_type) & api.itemTypes_axe) != 0;
 }
 
 bool canDrop() {

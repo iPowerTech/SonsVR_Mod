@@ -3,6 +3,7 @@
 #include "reload.h"
 
 #include "aim.h"
+#include "building.h"
 #include "carry.h"
 #include "clock.h"
 #include "config.h"
@@ -631,6 +632,7 @@ void hookedLateUpdate(Object* self, const MethodInfo* method) {
             reload::placed(hands[0]);
             grasp::close(1, hands[1].bone, nullptr, hands[1].tracked);
             reach::placed(hands);
+            building::placed(hands);
             return;
         }
     }
